@@ -4,13 +4,14 @@ import { CliPage } from './pages/CliPage'
 import { DocsPage } from './pages/DocsPage'
 import { EcsPage } from './pages/EcsPage'
 import { HomePage } from './pages/HomePage'
+import { ReferencePage } from './pages/ReferencePage'
 import { DialectMode, LangMode, ThemeMode, tr } from './types/docs'
 
-type PageId = 'home' | 'docs' | 'ecs' | 'cli'
+type PageId = 'home' | 'docs' | 'ecs' | 'ref' | 'cli'
 
 function initialPage(): PageId {
   const h = window.location.hash.replace('#', '').split('/')[0]
-  if (h === 'docs' || h === 'ecs' || h === 'cli') return h
+  if (h === 'docs' || h === 'ecs' || h === 'ref' || h === 'cli') return h
   return 'home'
 }
 
@@ -74,6 +75,7 @@ export function App() {
               {navBtn('home', tr(lang, 'Start', 'Start'))}
               {navBtn('docs', 'Docs')}
               {navBtn('ecs', 'ECS')}
+              {navBtn('ref', tr(lang, 'Built-ins & Crates', 'Built-ins & Crates'))}
               {navBtn('cli', tr(lang, 'CLI & Config', 'CLI & Config'))}
             </nav>
           </div>
@@ -134,6 +136,7 @@ export function App() {
         {page === 'home' && <HomePage dialect={dialect} theme={theme} lang={lang} onNavigate={navigate} />}
         {page === 'docs' && <DocsPage dialect={dialect} theme={theme} lang={lang} />}
         {page === 'ecs' && <EcsPage dialect={dialect} theme={theme} lang={lang} />}
+        {page === 'ref' && <ReferencePage dialect={dialect} theme={theme} lang={lang} />}
         {page === 'cli' && <CliPage dialect={dialect} theme={theme} lang={lang} />}
       </main>
 

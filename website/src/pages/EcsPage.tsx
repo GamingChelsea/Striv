@@ -111,6 +111,39 @@ if ecs.has_rel(ship, Orbiting) == 1 {
 }
 // Output: >> orbiting body=1`}
           />
+
+          <h3 className="pt-4 text-lg font-semibold">
+            {tr(lang, 'Complete StrivEcs 4.0 API', 'Komplette StrivEcs 4.0 API')}
+          </h3>
+          <div className={`overflow-hidden rounded-xl border ${isDark ? 'border-zinc-800' : 'border-zinc-200'}`}>
+            <table className="w-full text-left text-sm">
+              <thead className={isDark ? 'bg-zinc-900 text-zinc-300' : 'bg-zinc-100 text-zinc-700'}>
+                <tr>
+                  <th className="px-4 py-2.5 font-semibold">{tr(lang, 'Method', 'Methode')}</th>
+                  <th className="px-4 py-2.5 font-semibold">{tr(lang, 'Description', 'Beschreibung')}</th>
+                </tr>
+              </thead>
+              <tbody className={isDark ? 'divide-y divide-zinc-800 bg-zinc-950' : 'divide-y divide-zinc-200 bg-white'}>
+                {[
+                  ['Ecs::new() -> Ecs', tr(lang, 'Creates a new Archetype ECS world', 'Erstellt eine neue Archetype-ECS-Welt')],
+                  ['ecs.spawn() -> int', tr(lang, 'Allocates a new entity ID', 'Vergibt eine neue Entity-ID')],
+                  ['ecs.set(e, Comp { ... })', tr(lang, 'Inserts/updates component in ArchetypeTable', 'Schreibt Komponente in die ArchetypeTable')],
+                  ['ecs.has(e, Comp) -> int', tr(lang, 'Returns 1 if entity has Comp', 'Gibt 1 zurück, wenn Entity Comp besitzt')],
+                  ['ecs.remove_comp(e, Comp)', tr(lang, 'Removes component and migrates archetype', 'Entfernt Komponente und migriert Archetype')],
+                  ['ecs.remove_entity(e)', tr(lang, 'Removes entity and all its components', 'Entfernt Entity samt aller Komponenten')],
+                  ['ecs.mark_sparse(Comp)', tr(lang, 'Opts Comp into sparse-set storage', 'Aktiviert Sparse-Set-Speicher für Comp')],
+                  ['ecs.add_rel / remove_rel / has_rel / rel_target', tr(lang, 'Typed entity relationships', 'Typisierte Entity-Beziehungen')],
+                  ['ecs.was_added / was_removed / clear_events', tr(lang, 'Lifecycle tracking per component', 'Lifecycle-Tracking pro Komponente')],
+                  ['ecs.archetype_count() / entity_count()', tr(lang, 'Runtime introspection', 'Laufzeit-Introspektion')],
+                ].map(([m, d]) => (
+                  <tr key={m}>
+                    <td className="px-4 py-2.5 font-mono text-xs text-emerald-500">{m}</td>
+                    <td className={`px-4 py-2.5 ${muted}`}>{d}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </section>
       </div>
     </div>

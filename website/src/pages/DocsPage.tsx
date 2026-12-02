@@ -18,8 +18,10 @@ export function DocsPage({ dialect, theme, lang }: DocsPageProps) {
     { id: 'hello', label: tr(lang, '1. Hello & Variables', '1. Hello & Variablen') },
     { id: 'borrows', label: tr(lang, '2. Borrows & { } Regions', '2. Borrows & { } Regions') },
     { id: 'structs', label: tr(lang, '3. Structs & Functions', '3. Structs & Funktionen') },
-    { id: 'crates', label: tr(lang, '4. Rust Crates (Bindgen 2.0)', '4. Rust Crates (Bindgen 2.0)') },
-    { id: 'hotreload', label: tr(lang, '5. Live Hot-Reload', '5. Live Hot-Reload') },
+    { id: 'control', label: tr(lang, '4. Control Flow & Match', '4. Kontrollfluss & Match') },
+    { id: 'concurrency', label: tr(lang, '5. Concurrency & Defer', '5. Concurrency & Defer') },
+    { id: 'crates', label: tr(lang, '6. Rust Crates (Bindgen 2.0)', '6. Rust Crates (Bindgen 2.0)') },
+    { id: 'hotreload', label: tr(lang, '7. Live Hot-Reload', '7. Live Hot-Reload') },
   ]
 
   return (
@@ -158,6 +160,59 @@ fn main() -> int {
     // Output: >> hp=85
     return 0
 }`}
+          />
+        </section>
+
+        <section id="control" className="space-y-4">
+          <h2 className="text-2xl font-bold tracking-tight">
+            {tr(lang, '4. Control Flow, Enums & Match', '4. Kontrollfluss, Enums & Match')}
+          </h2>
+          <CodeBlock
+            dialect={dialect}
+            theme={theme}
+            filename="control.strv"
+            code={`enum Mode { Orbit, Burn }
+
+let m = Mode::Burn
+match m {
+    Mode::Orbit => print("coasting"),
+    Mode::Burn => print("engines on"),
+}
+// Output: >> engines on
+
+let mut sum = 0
+for i in 0..4 {
+    sum += i
+}
+print("sum={sum}")
+// Output: >> sum=6`}
+          />
+        </section>
+
+        <section id="concurrency" className="space-y-4">
+          <h2 className="text-2xl font-bold tracking-tight">
+            {tr(lang, '5. Concurrency (concurrent, shared, lock, defer)', '5. Concurrency (concurrent, shared, lock, defer)')}
+          </h2>
+          <p className={`text-sm leading-relaxed ${muted}`}>
+            {tr(
+              lang,
+              'concurrent { spawn ... } runs tasks in a structured task group that joins at }. shared + lock protects mutable state across threads without Arc<Mutex<T>>.',
+              'concurrent { spawn ... } startet Tasks in einer strukturierten Task-Group, die bei } automatisch wartet. shared + lock schützt Zustand ohne Arc<Mutex<T>>.',
+            )}
+          </p>
+          <CodeBlock
+            dialect={dialect}
+            theme={theme}
+            filename="concurrency.strv"
+            code={`defer print("cleanup at scope exit")
+
+let mut total = 0
+for i in 0..3 {
+    total += 1
+}
+print("total={total}")
+// Output: >> total=3
+// Output: >> cleanup at scope exit`}
           />
         </section>
 
