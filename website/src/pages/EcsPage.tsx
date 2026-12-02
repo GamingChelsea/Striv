@@ -59,7 +59,7 @@ export function EcsPage({ dialect, theme, lang }: EcsPageProps) {
             code={`struct Pos { x: float = 0.0, y: float = 0.0 }
 struct Vel { vx: float = 10.0, vy: float = 0.0 }
 
-fn main() -> int {
+fn main() {
     let mut ecs = Ecs::new()
     let e = ecs.spawn()
     ecs.set(e, Pos { x: 0.0, y: 0.0 })
@@ -67,7 +67,18 @@ fn main() -> int {
 
     print("entities={ecs.entity_count()}, archetypes={ecs.archetype_count()}")
     // Output: >> entities=1, archetypes=1
-    return 0
+}`}
+            odinCode={`Pos :: struct { x: float = 0.0, y: float = 0.0 }
+Vel :: struct { vx: float = 10.0, vy: 0.0 }
+
+main :: proc() {
+    ecs := Ecs::new()
+    e := ecs.spawn()
+    ecs.set(e, Pos { x: 0.0, y: 0.0 })
+    ecs.set(e, Vel { vx: 10.0, vy: 0.0 })
+
+    print("entities={ecs.entity_count()}, archetypes={ecs.archetype_count()}")
+    // Output: >> entities=1, archetypes=1
 }`}
           />
         </section>

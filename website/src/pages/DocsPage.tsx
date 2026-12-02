@@ -99,7 +99,7 @@ fn zoom(c: &mut Cam, f: float) {
     c.dist = c.dist * f
 }
 
-fn main() -> int {
+fn main() {
     let mut cam = Cam { dist: 4000.0 }
     show(&cam)
     // Output: >> dist=4000
@@ -112,7 +112,6 @@ fn main() -> int {
         print(tmp)
         // Output: >> freed at }
     }
-    return 0
 }`}
             odinCode={`Cam :: struct { dist: float = 4000.0 }
 
@@ -120,11 +119,10 @@ show :: proc(c: ^Cam) {
     print("dist={c.dist}")
 }
 
-main :: proc() -> int {
+main :: proc() {
     cam := Cam { dist: 4000.0 }
     show(^cam)
     // Output: >> dist=4000
-    return 0
 }`}
           />
         </section>
@@ -153,12 +151,26 @@ fn damage(s: &mut Ship, dmg: int) {
     s.hp -= dmg
 }
 
-fn main() -> int {
+fn main() {
     let mut s = Ship { x: 10.0 }
     damage(&mut s, 15)
     print("hp={s.hp}")
     // Output: >> hp=85
-    return 0
+}`}
+            odinCode={`Ship :: struct {
+    x: float = 0.0,
+    hp: int = 100,
+}
+
+damage :: proc(s: ^Ship, dmg: int) {
+    s.hp -= dmg
+}
+
+main :: proc() {
+    s := Ship { x: 10.0 }
+    damage(^s, 15)
+    print("hp={s.hp}")
+    // Output: >> hp=85
 }`}
           />
         </section>
@@ -181,6 +193,21 @@ match m {
 // Output: >> engines on
 
 let mut sum = 0
+for i in 0..4 {
+    sum += i
+}
+print("sum={sum}")
+// Output: >> sum=6`}
+            odinCode={`Mode :: enum { Orbit, Burn }
+
+m := Mode::Burn
+match m {
+    Mode::Orbit => print("coasting"),
+    Mode::Burn => print("engines on"),
+}
+// Output: >> engines on
+
+sum := 0
 for i in 0..4 {
     sum += i
 }
@@ -213,6 +240,15 @@ for i in 0..3 {
 print("total={total}")
 // Output: >> total=3
 // Output: >> cleanup at scope exit`}
+            odinCode={`defer print("cleanup at scope exit")
+
+total := 0
+for i in 0..3 {
+    total += 1
+}
+print("total={total}")
+// Output: >> total=3
+// Output: >> cleanup at scope exit`}
           />
         </section>
 
@@ -233,6 +269,15 @@ print("total={total}")
             filename="glam_demo.strv"
             code={`let mut vp = Bytes::new()
 let ok = glam::look_to_perspective_vp(
+    0.0, 0.0, 2000.0,
+    0.0, 0.0, -1.0,
+    1.047, 1.777, 0.5,
+    vp
+)
+print("ok={ok}, bytes={vp.len()}")
+// Output: >> ok=0, bytes=64`}
+            odinCode={`vp := Bytes::new()
+ok := glam::look_to_perspective_vp(
     0.0, 0.0, 2000.0,
     0.0, 0.0, -1.0,
     1.047, 1.777, 0.5,

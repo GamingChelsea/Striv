@@ -118,7 +118,7 @@ export function HomePage({ dialect, theme, lang, onNavigate }: HomePageProps) {
     c.dist = c.dist * factor
 }
 
-fn main() -> int {
+fn main() {
     print("Hello")
     // Output: >> Hello
 
@@ -129,13 +129,12 @@ fn main() -> int {
     )
     print("ok={ok}, bytes={vp.len()}")
     // Output: >> ok=0, bytes=64
-    return 0
 }`}
             odinCode={`zoom :: proc(c: ^Cam, factor: float) {
     c.dist = c.dist * factor
 }
 
-main :: proc() -> int {
+main :: proc() {
     print("Hello")
     // Output: >> Hello
 
@@ -146,7 +145,6 @@ main :: proc() -> int {
     )
     print("ok={ok}, bytes={vp.len()}")
     // Output: >> ok=0, bytes=64
-    return 0
 }`}
           />
         </div>

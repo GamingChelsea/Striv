@@ -107,6 +107,10 @@ export function ReferencePage({ dialect, theme, lang }: ReferencePageProps) {
 let ang = atan2(1.0, 0.0)
 print("r={r}, ang={ang}")
 // Output: >> r=5, ang=1.5707963267948966`}
+            odinCode={`r := sqrt(3.0 * 3.0 + 4.0 * 4.0)
+ang := atan2(1.0, 0.0)
+print("r={r}, ang={ang}")
+// Output: >> r=5, ang=1.5707963267948966`}
           />
         </section>
 
@@ -142,6 +146,14 @@ if c.starts_with("warp ") == 1 {
     print("warp={w}")
 }
 // Output: >> warp=100`}
+            odinCode={`raw := "  warp 100  "
+c := raw.trim()
+if c.starts_with("warp ") == 1 {
+    arg := c.replace("warp ", "")
+    w := arg.to_int()
+    print("warp={w}")
+}
+// Output: >> warp=100`}
           />
         </section>
 
@@ -157,6 +169,16 @@ print("len={nums.len()}, last={nums[2]}")
 // Output: >> len=3, last=30
 
 let mut buf = Bytes::new()
+buf.write_f32(1.5)
+buf.write_u32(42)
+print("bytes={buf.len()}")
+// Output: >> bytes=8`}
+            odinCode={`nums := [10, 20]
+nums.push(30)
+print("len={nums.len()}, last={nums[2]}")
+// Output: >> len=3, last=30
+
+buf := Bytes::new()
 buf.write_f32(1.5)
 buf.write_u32(42)
 print("bytes={buf.len()}")
