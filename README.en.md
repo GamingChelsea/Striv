@@ -16,7 +16,7 @@ print("Hello")
 
 - **No GC, no `'a` lifetimes:** `&T`, `&mut T` (Rust-style) or `^T` (Odin-style) are checked statically; every `{ ... }` block is an automatic RAII region that frees local strings/vecs deterministically at `}`.
 - **True Archetype ECS (StrivEcs 4.0):** Components live in dense `ArchetypeTable` columns with query caching, typed relationships (`add_rel`, `rel_target`), lifecycle events (`was_added`, `was_removed`), and optional `mark_sparse(Comp)`.
-- **Use Rust crates directly (Bindgen 2.0):** Add crates to `striv.toml` (`wgpu`, `winit`, `egui`, `glam`, ...) — `striv` builds and loads the native host bridge automatically.
+- **Use Rust crates directly (Bindgen 2.0):** Add any crate to `striv.toml` (`wgpu`, `winit`, `egui`, `glam`, `rand`, …) — `striv` automatically generates `SlotMap` handles, `impl` methods, `enum` constants, and `Result`/`&str` adapters (plus curated high-level wrappers for `wgpu`/`winit`/`egui`/`glam`).
 - **Zero-restart hot-reload (`striv dev`):** Saving any `.strv` file re-JITs and atomically swaps live `wgpu`/`winit` callbacks without closing the window.
 
 ---

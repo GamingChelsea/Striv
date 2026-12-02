@@ -191,15 +191,15 @@ print("bytes={buf.len()}")
           <p className={`text-sm leading-relaxed ${muted}`}>
             {tr(
               lang,
-              'You can add any Rust crate from crates.io to striv.toml under [dependencies]. striv sync / striv run automatically scans its pub fn and pub struct items into .striv-host/striv_host_bridge.dll and striv_bridge_meta.json (both glam::... and Glam::... work in JIT and LSP).',
-              'Du kannst jede beliebige Rust-Crate von crates.io in striv.toml unter [dependencies] eintragen. striv sync / striv run scannt ihre pub fn- und pub struct-Einträge automatisch in .striv-host/striv_host_bridge.dll und striv_bridge_meta.json (sowohl glam::... als auch Glam::... funktionieren in JIT und LSP).',
+              'You can add any Rust crate from crates.io to striv.toml under [dependencies]. Bindgen 2.0 automatically generates SlotMap handles for structs, impl methods, enum constants, and Result/&str adapters into .striv-host/striv_host_bridge.dll (both glam::... and Glam::... work in JIT and LSP).',
+              'Du kannst jede beliebige Rust-Crate von crates.io in striv.toml unter [dependencies] eintragen. Bindgen 2.0 generiert vollautomatisch SlotMap-Handles für Structs, impl-Methoden, Enum-Konstanten und Result/&str-Adapter in .striv-host/striv_host_bridge.dll (sowohl glam::... als auch Glam::... funktionieren in JIT und LSP).',
             )}
           </p>
           <p className={`text-sm leading-relaxed ${muted}`}>
             {tr(
               lang,
-              'Note: Generic crates work directly for C-compatible/primitive signatures. For complex lifetime/generic crates (wgpu, winit, egui, glam), Bindgen 2.0 additionally ships curated high-level wrappers:',
-              'Hinweis: Beliebige Crates funktionieren direkt für C-kompatible/primitive Signaturen. Für komplexe Lifetime-/Generic-Crates (wgpu, winit, egui, glam) bringt Bindgen 2.0 zusätzlich kuratierte High-Level-Wrapper mit:',
+              'Curated high-level wrappers are also included for wgpu, winit, egui, and glam:',
+              'Für wgpu, winit, egui und glam sind zusätzlich kuratierte High-Level-Wrapper enthalten:',
             )}
           </p>
           <CodeBlock
