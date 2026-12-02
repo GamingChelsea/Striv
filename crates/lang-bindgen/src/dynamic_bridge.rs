@@ -1,5 +1,5 @@
 use crate::codegen::SyncSummary;
-use crate::scanner::CrateApi;
+use crate::scanner::{ArgKind, CrateApi, RetKind};
 
 pub fn emit_dynamic_bridge_crate(
     apis: &[CrateApi],
@@ -62,7 +62,7 @@ pub fn emit_dynamic_bridge_crate(
     );
 
     let mut syms: Vec<(String, String, String)> = Vec::new();
-    let consts: Vec<(String, i64)> = Vec::new();
+    let mut consts: Vec<(String, i64)> = Vec::new();
 
     if has_glam {
         out.push_str(
@@ -854,6 +854,146 @@ pub fn emit_dynamic_bridge_crate(
             "striv_dyn_winit_run".into(),
             "iiiiiiiiii->i".into(),
         ));
+    }
+
+    // Universal auto-generated wrappers for arbitrary crates.io crates (SlotMap handles, impl methods, Result)
+    let curated_crates = [
+        "wgpu", "winit", "egui", "egui_wgpu", "egui_winit", "glam", "bytemuck", "pollster", "slotmap",
+    ];
+    let mut seen_syms: std::collections::HashSet<String> = syms.iter().map(|(s, _, _)| s.clone()).collect();
+    for api in apis {
+        if curated_crates.contains(&api.crate_name.as_str()) {
+            continue;
+        }
+        let c_ident = api.crate_name.replace('-', "_");
+        for st in &api.structs {
+            let key_ty = format!("AutoKey_{}_{}", c_ident, st);
+            let pool_nm = format!("AUTO_POOL_{}_{}", c_ident.to_uppercase(), st.to_uppercase());
+            out.push_str(&format!(
+                "new_key_type! {{ pub struct {}; }}\n\
+                 thread_local! {{ static {}: RefCell<SlotMap<{}, {}::{}>> = RefCell::new(SlotMap::with_key()); }}\n",
+                key_ty, pool_nm, key_ty, c_ident, st
+            ));
+        }
+        for en in &api.enums {
+            for (vi, var) in en.variants.iter().enumerate() {
+                consts.push((format!("{}__{}", en.name, var), vi as i64));
+            }
+        }
+        for m in &api.methods {
+            if m.is_async {
+                continue;
+            }
+            if m.args.iter().any(|a| {
+                matches!(
+                    a,
+                    ArgKind::U32Slice | ArgKind::U8Slice | ArgKind::MutFloat(_) | ArgKind::MutInt(_) | ArgKind::Enum(_)
+                )
+            }) {
+                continue;
+            }
+            let striv_name = match &m.struct_name {
+                Some(sn) => format!("{}__{}", sn, m.name),
+                None => format!("{}__{}", c_ident, m.name),
+            };
+            if !seen_syms.insert(striv_name.clone()) {
+                continue;
+            }
+            let c_sym = format!("striv_auto_{}_{}", c_ident, striv_name.to_lowercase());
+            let mut c_params = Vec::new();
+            let mut sig_p = String::new();
+            let mut call_args = Vec::new();
+            if m.receiver.is_some() {
+                c_params.push("self_h: i64".to_string());
+                sig_p.push('i');
+            }
+            for (ai, ak) in m.args.iter().enumerate() {
+                let pn = format!("a{}", ai);
+                match ak {
+                    ArgKind::Float(ft) => {
+                        c_params.push(format!("{}: f64", pn));
+                        sig_p.push('f');
+                        call_args.push(format!("{} as {}", pn, ft));
+                    }
+                    ArgKind::Int(it) => {
+                        c_params.push(format!("{}: i64", pn));
+                        sig_p.push('i');
+                        call_args.push(format!("{} as {}", pn, it));
+                    }
+                    ArgKind::Bool => {
+                        c_params.push(format!("{}: i64", pn));
+                        sig_p.push('i');
+                        call_args.push(format!("{} != 0", pn));
+                    }
+                    ArgKind::StrRef | ArgKind::IntoStr | ArgKind::AsPath => {
+                        c_params.push(format!("{}: i64", pn));
+                        sig_p.push('i');
+                        call_args.push(format!("&read_str({})", pn));
+                    }
+                    ArgKind::Handle(st) | ArgKind::HandleRef(st, _) => {
+                        c_params.push(format!("{}: i64", pn));
+                        sig_p.push('i');
+                        let key_ty = format!("AutoKey_{}_{}", c_ident, st);
+                        let pool_nm = format!("AUTO_POOL_{}_{}", c_ident.to_uppercase(), st.to_uppercase());
+                        call_args.push(format!(
+                            "&{}.with(|p| p.borrow().get({}::from(KeyData::from_ffi({} as u64))).unwrap().clone())",
+                            pool_nm, key_ty, pn
+                        ));
+                    }
+                    _ => {}
+                }
+            }
+            let (ret_c_ty, sig_r) = match &m.ret {
+                RetKind::Float => ("f64", 'f'),
+                _ => ("i64", 'i'),
+            };
+            let abi_sig = format!("{}->{}", sig_p, sig_r);
+            let raw_call = match (&m.struct_name, m.receiver) {
+                (Some(sn), Some(is_mut)) => {
+                    let key_ty = format!("AutoKey_{}_{}", c_ident, sn);
+                    let pool_nm = format!("AUTO_POOL_{}_{}", c_ident.to_uppercase(), sn.to_uppercase());
+                    let borrow_fn = if is_mut { "borrow_mut" } else { "borrow" };
+                    let get_fn = if is_mut { "get_mut" } else { "get" };
+                    format!(
+                        "{}.with(|p| {{ let mut b = p.{}(); let r = b.{}( {}::from(KeyData::from_ffi(self_h as u64)) ).unwrap(); r.{}({}) }})",
+                        pool_nm, borrow_fn, get_fn, key_ty, m.name, call_args.join(", ")
+                    )
+                }
+                (Some(sn), None) => format!("{}::{}::{}({})", c_ident, sn, m.name, call_args.join(", ")),
+                (None, _) => format!("{}::{}({})", c_ident, m.name, call_args.join(", ")),
+            };
+            let body = match &m.ret {
+                RetKind::Unit => format!("{}; 0", raw_call),
+                RetKind::Int => format!("({}) as i64", raw_call),
+                RetKind::Bool => format!("if {} {{ 1 }} else {{ 0 }}", raw_call),
+                RetKind::Float => format!("({}) as f64", raw_call),
+                RetKind::Handle(st) => {
+                    let pool_nm = format!("AUTO_POOL_{}_{}", c_ident.to_uppercase(), st.to_uppercase());
+                    format!("let v = {}; {}.with(|p| p.borrow_mut().insert(v).data().as_ffi() as i64)", raw_call, pool_nm)
+                }
+                RetKind::ResultHandle(st) => {
+                    let pool_nm = format!("AUTO_POOL_{}_{}", c_ident.to_uppercase(), st.to_uppercase());
+                    format!(
+                        "match {} {{ Ok(v) => {}.with(|p| p.borrow_mut().insert(v).data().as_ffi() as i64), Err(e) => {{ let eh = alloc_str(&format!(\"{{:?}}\", e)); (host().set_err)(eh); 0 }} }}",
+                        raw_call, pool_nm
+                    )
+                }
+                RetKind::ResultUnit => {
+                    format!(
+                        "match {} {{ Ok(_) => 0, Err(e) => {{ let eh = alloc_str(&format!(\"{{:?}}\", e)); (host().set_err)(eh); -1 }} }}",
+                        raw_call
+                    )
+                }
+            };
+            out.push_str(&format!(
+                "#[unsafe(no_mangle)]\npub extern \"C\" fn {}({}) -> {} {{\n    {}\n}}\n",
+                c_sym,
+                c_params.join(", "),
+                ret_c_ty,
+                body
+            ));
+            syms.push((striv_name, c_sym, abi_sig));
+        }
     }
 
     // Export C-ABI bridge discovery table

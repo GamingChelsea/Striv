@@ -99,12 +99,12 @@ export function HomePage({ dialect, theme, lang, onNavigate }: HomePageProps) {
               StrivEcs 4.0
             </button>
             <a
-              href="https://github.com/GamingChelsea/Striv/releases/tag/v1.5.4"
+              href="https://github.com/GamingChelsea/Striv/releases/tag/v1.5.5"
               target="_blank"
               rel="noreferrer"
               className={`rounded-lg border px-4 py-2.5 text-sm font-semibold ${cardCls}`}
             >
-              Download v1.5.4
+              Download v1.5.5
             </a>
           </div>
         </div>

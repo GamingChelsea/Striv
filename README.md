@@ -3,7 +3,7 @@
 Eine schnelle, speichersichere System- und Game-Programmiersprache auf Basis von **Cranelift JIT** — ohne Garbage Collector, ohne `'a`-Lifetimes, mit eingebautem **Archetype-ECS (StrivEcs 4.0)**, direkter **Rust-Crate-Integration (Bindgen 2.0)** und **Zero-Restart Live-Hot-Reload**.
 
 - **Docs & Referenz:** https://gamingchelsea.github.io/Striv/
-- **Windows Release (`striv.exe` + LSP + VS Code / Zed Extensions):** https://github.com/GamingChelsea/Striv/releases/tag/v1.5.4
+- **Windows Release (`striv.exe` + LSP + VS Code / Zed Extensions):** https://github.com/GamingChelsea/Striv/releases/tag/v1.5.5
 
 ---
 
@@ -128,5 +128,5 @@ egui = { version = "0.37.0", features = ["default_fonts"] }
 
 ## Installation
 
-1. Lade im [GitHub Release v1.5.4](https://github.com/GamingChelsea/Striv/releases/tag/v1.5.4) **`striv.exe`** (und optional **`striv-vscode-ext.zip`** / **`striv-zed-ext.zip`**) herunter.
+1. Lade im [GitHub Release v1.5.5](https://github.com/GamingChelsea/Striv/releases/tag/v1.5.5) **`striv.exe`** (und optional **`striv-vscode-ext.zip`** / **`striv-zed-ext.zip`**) herunter.
 2. Lege `striv.exe` in deinen System-`PATH`, damit Editoren `striv lsp` automatisch starten können.
