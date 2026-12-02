@@ -216,11 +216,6 @@ fn main() {
                 } else {
                     striv_syntax::Dialect::Rust
                 };
-                let errs = striv_syntax::check_diagnostics_with_dialect(&src, dialect);
-                if !errs.is_empty() {
-                    println!("[Striv] Waiting for fix: {}", errs[0].message);
-                    return;
-                }
                 let start = Instant::now();
                 let prog = match striv_syntax::load_program_with_imports(std::path::Path::new(p)) {
                     Ok(pr) => pr,
@@ -229,6 +224,16 @@ fn main() {
                         return;
                     }
                 };
+                let extra_tweaks: Vec<String> = prog.tweaks.iter().map(|(n, _)| n.clone()).collect();
+                let errs = striv_syntax::check_diagnostics_with_dialect_and_tweaks(
+                    &src,
+                    dialect,
+                    &extra_tweaks,
+                );
+                if !errs.is_empty() {
+                    println!("[Striv] Waiting for fix: {}", errs[0].message);
+                    return;
+                }
                 let mut jit = JitCompiler::new();
                 let ptr = jit.compile_program(&prog);
                 println!("[Striv] Compiled in {:?} -> running...", start.elapsed());

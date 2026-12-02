@@ -2264,6 +2264,18 @@ fn collect_visible_vars(lines: &[&str], cursor_line: usize) -> Vec<(String, Stri
                     }
                 }
             }
+        } else if t.starts_with("query ") || t.starts_with("parallel query ") {
+            if let (Some(open), Some(close)) = (t.find('('), t.find(')')) {
+                for part in t[open + 1..close].split(',') {
+                    let p = part.trim().trim_start_matches("mut ").trim();
+                    if p.starts_with('!') || p.is_empty() {
+                        continue;
+                    }
+                    if let Some((vn, vt)) = p.split_once(':') {
+                        vars.push((vn.trim().to_string(), vt.trim().to_string()));
+                    }
+                }
+            }
         }
     }
     vars

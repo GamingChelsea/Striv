@@ -2,7 +2,6 @@
 (block_comment) @comment
 
 (string_literal) @string
-(raw_string_literal) @string
 (char_literal) @string
 (escape_sequence) @string.escape
 
@@ -10,35 +9,36 @@
 (float_literal) @number
 (boolean_literal) @boolean
 
-[
-  "fn"
-  "let"
-  "mut"
-  "const"
-  "struct"
-  "enum"
-  "impl"
-  "use"
-  "if"
-  "else"
-  "for"
-  "in"
-  "while"
-  "loop"
-  "match"
-  "return"
-  "break"
-  "continue"
-  "as"
-  "pub"
-  "mod"
-] @keyword
+"fn" @keyword.function
+"let" @keyword.storage
+"mut" @keyword.storage.modifier
+"const" @keyword.storage
+"struct" @keyword.storage
+"enum" @keyword.storage
+"impl" @keyword.storage
+"use" @keyword.import
+"return" @keyword.return
+"if" @keyword
+"else" @keyword
+"for" @keyword
+"in" @keyword
+"while" @keyword
+"loop" @keyword
+"match" @keyword
+"break" @keyword
+"continue" @keyword
+"as" @keyword
+"pub" @keyword
+"mod" @keyword
 
 ((identifier) @keyword
-  (#any-of? @keyword "tweak" "query" "entity" "parallel" "shared" "lock" "select" "borrow" "region"))
+  (#any-of? @keyword "tweak" "query" "entity" "parallel" "shared" "lock" "select" "borrow" "region" "defer" "concurrent" "spawn" "proc"))
+
+((identifier) @function.builtin
+  (#any-of? @function.builtin "print" "assert" "to_int" "sin" "cos" "tan" "asin" "acos" "atan" "atan2" "sinh" "cosh" "sqrt" "abs" "rem_euclid"))
 
 (type_identifier) @type
-(primitive_type) @type
+(primitive_type) @type.builtin
 
 ((identifier) @type.builtin
   (#any-of? @type.builtin "int" "float" "bool" "str" "Ecs" "Vec" "Bytes"))
@@ -46,11 +46,10 @@
 (function_item name: (identifier) @function)
 (call_expression function: (identifier) @function)
 (call_expression function: (field_expression field: (field_identifier) @function.method))
-(call_expression function: (scoped_identifier name: (identifier) @function))
 
 (field_identifier) @property
-(parameter pattern: (identifier) @variable.parameter)
-(scoped_identifier path: (identifier) @type)
+(self) @variable.special
+(identifier) @variable
 
 [
   "("
@@ -71,6 +70,7 @@
 
 [
   "->"
+  "=>"
   "="
   "=="
   "!="

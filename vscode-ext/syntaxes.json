@@ -1,7 +1,8 @@
 {
   "scopeName": "source.striv",
   "patterns": [
-    { "match": "//.*$", "name": "comment.line.double-slash" },
+    { "match": "//.*$", "name": "comment.line.double-slash.striv" },
+    { "begin": "/\\*", "end": "\\*/", "name": "comment.block.striv" },
     {
       "begin": "\"",
       "end": "\"",
@@ -19,15 +20,69 @@
     {
       "match": "\\b(unit)\\s+([a-zA-Z_][a-zA-Z0-9_]*)\\b",
       "captures": {
-        "1": { "name": "keyword.control" },
-        "2": { "name": "entity.name.type" }
+        "1": { "name": "storage.type.striv" },
+        "2": { "name": "entity.name.type.striv" }
       }
     },
-    { "match": "\\b(use|import|fn|proc|enum|open|extend|match|let|mut|borrow|region|if|else|while|for|in|return|break|continue|struct|impl|print|tweak|const|unit|defer|concurrent|spawn|shared|lock|parallel|query|select|timeout|rpc|sync|rust|extern|foreign|test|assert|true|false|null|Ok|Err|Some|None)\\b", "name": "keyword.control" },
-    { "match": "\\b(int|float|f32|i32|u32|u8|i8|bool|String|cstr|Vec|Bytes|Deque|Map|StrMap|BTree|Set|Heap|Grid|BitSet|Channel|Atomic|Ecs|Mods|entity)\\b", "name": "storage.type" },
-    { "match": "\\b[A-Z][a-zA-Z0-9_]*\\b", "name": "entity.name.type" },
-    { "match": "\\b[a-z_][a-zA-Z0-9_]*(?=\\s*\\()", "name": "entity.name.function" },
-    { "match": "\\b0x[0-9a-fA-F]+\\b", "name": "constant.numeric.hex" },
-    { "match": "\\b[0-9][0-9_]*(\\.[0-9][0-9_]*)?([eE][+-]?[0-9][0-9_]*)?\\b", "name": "constant.numeric.float" }
+    {
+      "match": "\\b(if|else|while|for|in|match|return|break|continue|defer|concurrent|spawn|parallel|query|select|timeout|loop)\\b",
+      "name": "keyword.control.striv"
+    },
+    {
+      "match": "\\b(use|import|fn|proc|let|struct|enum|open|extend|impl|tweak|const|type|extern|foreign|rust|test|assert)\\b",
+      "name": "storage.type.striv"
+    },
+    {
+      "match": "\\b(mut|pub|shared|lock|borrow|region|sync|rpc)\\b",
+      "name": "storage.modifier.striv"
+    },
+    {
+      "match": "\\b(true|false|null)\\b",
+      "name": "constant.language.boolean.striv"
+    },
+    {
+      "match": "\\b(self)\\b",
+      "name": "variable.language.self.striv"
+    },
+    {
+      "match": "\\b(Ok|Err|Some|None)\\b",
+      "name": "entity.name.type.enum.striv"
+    },
+    {
+      "match": "\\b(int|float|str|f32|f64|i32|i64|u32|u64|u8|i8|bool|String|cstr|Vec|Bytes|Deque|Map|StrMap|BTree|Set|Heap|Grid|BitSet|Channel|Atomic|Ecs|Mods|entity)\\b",
+      "name": "entity.name.type.primitive.striv"
+    },
+    {
+      "match": "\\b([a-zA-Z_][a-zA-Z0-9_]*)(?=::)",
+      "name": "entity.name.namespace.striv"
+    },
+    {
+      "match": "\\b[A-Z][a-zA-Z0-9_]*\\b",
+      "name": "entity.name.type.striv"
+    },
+    {
+      "match": "\\b[a-z_][a-zA-Z0-9_]*(?=\\s*\\()",
+      "name": "entity.name.function.striv"
+    },
+    {
+      "match": "(?<=\\.)([a-z_][a-zA-Z0-9_]*)\\b",
+      "name": "variable.other.property.striv"
+    },
+    {
+      "match": "\\b0x[0-9a-fA-F_]+\\b",
+      "name": "constant.numeric.hex.striv"
+    },
+    {
+      "match": "\\b[0-9][0-9_]*(\\.[0-9][0-9_]*)?([eE][+-]?[0-9][0-9_]*)?\\b",
+      "name": "constant.numeric.float.striv"
+    },
+    {
+      "match": "->|=>|==|!=|<=|>=|&&|\\|\\||\\+=|-=|\\*=|/=|<<|>>|[+\\-*/=<>!&|^~]",
+      "name": "keyword.operator.striv"
+    },
+    {
+      "match": "\\b[a-z_][a-zA-Z0-9_]*\\b",
+      "name": "variable.other.readwrite.striv"
+    }
   ]
 }
