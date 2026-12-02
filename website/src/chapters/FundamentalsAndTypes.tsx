@@ -29,6 +29,7 @@ fn demo() -> int {
     let mut b: int = 20
     b += a
     print("b = {b}")
+    // Output: >> b = 36
     return b
 }`}
         odinCode={`MAX_SHIPS :: 1024
@@ -39,7 +40,55 @@ demo :: proc() -> int {
     b : int = 20
     b += a
     print("b = {b}")
+    // Output: >> b = 36
     return b
+}`}
+      />
+
+      <DocH2 id="borrows-regions" theme={theme}>
+        {tr(lang, '&T / &mut T Borrows & { ... } Regions', '&T / &mut T Borrows & { ... } Regions')}
+      </DocH2>
+      <DocP theme={theme}>
+        {tr(
+          lang,
+          'Pass &T (or ^T in Odin style) for read-only borrows and &mut T for mutable borrows without lifetime annotations. Every { ... } block acts as a deterministic RAII region that isolates local variables and frees heap strings/vecs at }.',
+          'Übergib &T (oder ^T im Odin-Stil) für Read-Only-Borrows und &mut T für mutierbare Borrows ohne Lifetime-Annotationen. Jeder { ... }-Block ist automatisch eine deterministische RAII-Region, die lokale Variablen isoliert und Strings/Vecs bei } freigibt.',
+        )}
+      </DocP>
+      <CodeBlock
+        dialect={dialect}
+        theme={theme}
+        filename="borrows.strv"
+        code={`struct Cam { dist: float = 4000.0 }
+
+fn show(c: &Cam) {
+    print("dist={c.dist}")
+}
+
+fn zoom(c: &mut Cam, f: float) {
+    c.dist = c.dist * f
+}
+
+fn main() -> int {
+    let mut cam = Cam { dist: 4000.0 }
+    show(&cam)
+    // Output: >> dist=4000
+    zoom(&mut cam, 0.5)
+    show(&cam)
+    // Output: >> dist=2000
+    return 0
+}`}
+        odinCode={`Cam :: struct { dist: float = 4000.0 }
+
+show :: proc(c: ^Cam) {
+    print("dist={c.dist}")
+}
+
+main :: proc() -> int {
+    cam := Cam { dist: 4000.0 }
+    show(^cam)
+    // Output: >> dist=4000
+    return 0
 }`}
       />
 

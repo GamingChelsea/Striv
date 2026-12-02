@@ -654,6 +654,20 @@ fn format_stmt(stmt: &Stmt, level: usize, out: &mut String) {
         Stmt::Return(e) => {
             out.push_str(&format!("{}return {}\n", ind, format_expr(e)));
         }
+        Stmt::BorrowGroup { vars, body } => {
+            out.push_str(&format!("{}borrow {} {{\n", ind, vars.join(", ")));
+            for s in body {
+                format_stmt(s, level + 1, out);
+            }
+            out.push_str(&format!("{}}}\n", ind));
+        }
+        Stmt::Region { name, body } => {
+            out.push_str(&format!("{}region {} {{\n", ind, name));
+            for s in body {
+                format_stmt(s, level + 1, out);
+            }
+            out.push_str(&format!("{}}}\n", ind));
+        }
     }
 }
 

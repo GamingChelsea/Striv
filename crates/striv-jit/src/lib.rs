@@ -28,6 +28,30 @@ struct DynamicBridgeState {
 static DYNAMIC_BRIDGES: std::sync::OnceLock<parking_lot::Mutex<DynamicBridgeState>> =
     std::sync::OnceLock::new();
 
+pub fn call_bridge_hot_swap(
+    key_cb: usize,
+    btn_cb: usize,
+    move_cb: usize,
+    scroll_cb: usize,
+    redraw_cb: usize,
+) -> bool {
+    let Some(bridges) = DYNAMIC_BRIDGES.get() else {
+        return false;
+    };
+    let guard = bridges.lock();
+    for lib in &guard.libs {
+        unsafe {
+            if let Ok(sym) = lib.get::<unsafe extern "C" fn(usize, usize, usize, usize, usize) -> i64>(
+                b"striv_hot_swap_winit_callbacks",
+            ) {
+                sym(key_cb, btn_cb, move_cb, scroll_cb, redraw_cb);
+                return true;
+            }
+        }
+    }
+    false
+}
+
 pub fn load_project_bridge(dll_path: &std::path::Path) -> Result<usize, String> {
     let lib = unsafe { libloading::Library::new(dll_path) }
         .map_err(|e| format!("Failed to load bridge DLL '{}': {}", dll_path.display(), e))?;
@@ -364,6 +388,13 @@ fn cached_isa() -> std::sync::Arc<dyn cranelift::codegen::isa::TargetIsa> {
             .unwrap()
     })
     .clone()
+}
+
+fn strip_borrow_prefix(ty: &str) -> &str {
+    ty.strip_prefix("&mut ")
+        .or_else(|| ty.strip_prefix('&'))
+        .or_else(|| ty.strip_prefix('^'))
+        .unwrap_or(ty)
 }
 
 impl JitCompiler {
@@ -1138,7 +1169,11 @@ impl JitCompiler {
                 sig.params.push(AbiParam::new(int_ty)); // hidden __ret_ptr
             }
             for (_, p_ty, _) in &func.params {
-                let abi_ty = if p_ty == "float" { types::F64 } else { int_ty };
+                let abi_ty = if strip_borrow_prefix(p_ty) == "float" {
+                    types::F64
+                } else {
+                    int_ty
+                };
                 sig.params.push(AbiParam::new(abi_ty)); // Integer, float, or 8-byte struct pointer
             }
             let ret_ty = if func.ret_type.as_deref() == Some("float") {
@@ -1625,7 +1660,8 @@ impl JitCompiler {
                 } else {
                     0
                 };
-                for (idx, (name, ty_name, is_mut)) in func.params.iter().enumerate() {
+                for (idx, (name, raw_ty_name, is_mut)) in func.params.iter().enumerate() {
+                    let ty_name = strip_borrow_prefix(raw_ty_name).to_string();
                     let var_ty = if ty_name == "float" {
                         types::F64
                     } else {
@@ -1702,7 +1738,7 @@ impl JitCompiler {
                             },
                         );
                     } else if enum_defs
-                        .get(ty_name)
+                        .get(&ty_name)
                         .map(|ed| ed.variants.iter().any(|v| !v.field_types.is_empty()))
                         .unwrap_or(false)
                     {
@@ -1713,7 +1749,7 @@ impl JitCompiler {
                                 enum_name: ty_name.clone(),
                             },
                         );
-                    } else if self.kept_structs.contains_key(ty_name) {
+                    } else if self.kept_structs.contains_key(&ty_name) {
                         vars.insert(
                             name.clone(),
                             VarInfo::StructPtr {
@@ -2074,6 +2110,17 @@ fn compile_call(
     let (func_ref, param_meta) = env
         .funcs
         .get(name)
+        .or_else(|| {
+            if name.contains("__") {
+                let lower = name.to_lowercase();
+                env.funcs
+                    .iter()
+                    .find(|(k, _)| k.to_lowercase() == lower)
+                    .map(|(_, v)| v)
+            } else {
+                None
+            }
+        })
         .unwrap_or_else(|| panic!("Unknown function: {}", name))
         .clone();
     assert_eq!(
@@ -3884,7 +3931,25 @@ fn compile_stmt_with_rest(
             env.deferred.push((**inner).clone());
             false
         }
-        Stmt::Block(stmts) => {
+        Stmt::Block(body) | Stmt::Region { body, .. } => {
+            let str_mark = owned_strings.len();
+            let vec_mark = owned_vecs.len();
+            for s in body {
+                if compile_stmt(s, builder, vars, env, owned_strings, owned_vecs) {
+                    return true;
+                }
+            }
+            for sv in owned_strings.drain(str_mark..) {
+                let ptr = builder.use_var(sv);
+                builder.ins().call(env.str_free_ref, &[ptr]);
+            }
+            for vv in owned_vecs.drain(vec_mark..) {
+                let ptr = builder.use_var(vv);
+                builder.ins().call(env.vec_free_ref, &[ptr]);
+            }
+            false
+        }
+        Stmt::BorrowGroup { body: stmts, .. } => {
             for s in stmts {
                 if compile_stmt(s, builder, vars, env, owned_strings, owned_vecs) {
                     return true;
@@ -4913,6 +4978,14 @@ fn expand_stmts(stmts: &[Stmt], templates: &HashMap<String, striv_syntax::Functi
                 body: expand_stmts(body, templates),
             }),
             Stmt::Block(inner) => out.push(Stmt::Block(expand_stmts(inner, templates))),
+            Stmt::BorrowGroup { vars, body } => out.push(Stmt::BorrowGroup {
+                vars: vars.clone(),
+                body: expand_stmts(body, templates),
+            }),
+            Stmt::Region { name, body } => out.push(Stmt::Region {
+                name: name.clone(),
+                body: expand_stmts(body, templates),
+            }),
             other => out.push(other.clone()),
         }
     }
@@ -4949,6 +5022,14 @@ fn replace_yield(stmts: &[Stmt], replacement: &[Stmt]) -> Vec<Stmt> {
                 body: replace_yield(body, replacement),
             }),
             Stmt::Block(inner) => out.push(Stmt::Block(replace_yield(inner, replacement))),
+            Stmt::BorrowGroup { vars, body } => out.push(Stmt::BorrowGroup {
+                vars: vars.clone(),
+                body: replace_yield(body, replacement),
+            }),
+            Stmt::Region { name, body } => out.push(Stmt::Region {
+                name: name.clone(),
+                body: replace_yield(body, replacement),
+            }),
             other => out.push(other.clone()),
         }
     }
@@ -5159,7 +5240,9 @@ fn collect_parallel_in_stmts(
             | Stmt::ForRange { body, .. }
             | Stmt::ForEach { body, .. }
             | Stmt::Concurrent(body)
-            | Stmt::Lock { body, .. } => {
+            | Stmt::Lock { body, .. }
+            | Stmt::BorrowGroup { body, .. }
+            | Stmt::Region { body, .. } => {
                 collect_parallel_in_stmts(fn_name, body, local_types, out_funcs, helpers, next_id);
             }
             _ => {}
@@ -5198,6 +5281,17 @@ fn collect_free_vars_in_stmts(
                 if !local_bound.contains(var) && !out.contains(var) {
                     out.push(var.clone());
                 }
+                collect_free_vars_in_stmts(body, &local_bound, out);
+            }
+            Stmt::BorrowGroup { vars, body } => {
+                for v in vars {
+                    if !local_bound.contains(v) && !out.contains(v) {
+                        out.push(v.clone());
+                    }
+                }
+                collect_free_vars_in_stmts(body, &local_bound, out);
+            }
+            Stmt::Region { body, .. } => {
                 collect_free_vars_in_stmts(body, &local_bound, out);
             }
             Stmt::If {

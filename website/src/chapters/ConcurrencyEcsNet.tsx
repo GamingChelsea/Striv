@@ -135,13 +135,13 @@ export function EcsChapter({ dialect, theme, lang }: ChapterProps) {
       <DocH1>{tr(lang, 'Native Multi-Core ECS', 'Natives Multi-Core ECS')}</DocH1>
 
       <DocH2 id="ecs-model" theme={theme}>
-        {tr(lang, 'Sparse-Set Architecture', 'Sparse-Set Architektur')}
+        {tr(lang, 'Archetype-ECS Architecture (StrivEcs 4.0)', 'Archetype-ECS Architektur (StrivEcs 4.0)')}
       </DocH2>
       <DocP theme={theme}>
         {tr(
           lang,
-          'StrivEcs (ecs.rs) stores each component in a dense byte pool (ComponentPool) with an index_of map. Queries automatically pick the smallest pool as driver and use a single flat pointer buffer with zero per-entity heap allocations.',
-          'StrivEcs (ecs.rs) speichert jede Komponente in einem eigenen dichten Byte-Pool (ComponentPool) mit index_of-Mapping. Bei einer Query wählt die Runtime automatisch den kleinsten Pool als Treiber und nutzt einen einzigen flachen Pointer-Puffer ohne Pro-Entity-Allokationen.',
+          'StrivEcs 4.0 (ecs.rs) stores each component combination in a dense ArchetypeTable with query caching, typed entity relationships (add_rel / rel_target), and lifecycle events (was_added / was_removed). Components that toggle frequently can optionally opt into sparse-set storage via ecs.mark_sparse(Comp).',
+          'StrivEcs 4.0 (ecs.rs) speichert jede Komponenten-Kombination in einer dichten ArchetypeTable mit Query-Caching, typisierten Entity-Beziehungen (add_rel / rel_target) und Lifecycle-Events (was_added / was_removed). Häufig getoggelte Komponenten können optional per ecs.mark_sparse(Comp) als Sparse-Set markiert werden.',
         )}
       </DocP>
 

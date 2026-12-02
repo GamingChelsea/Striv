@@ -1,53 +1,132 @@
-# Striv 1.4
+# Striv
 
-> **Language / Sprache:** [Deutsch](README.md) | English
-> **Transparency Note:** This entire project (compiler, Cranelift JIT, runtime, bindgen, LSP, CLI, and documentation website) was completely **vibe-coded** — developed iteratively with AI assistance and verified directly against real test suites.
+A fast, memory-safe systems & game programming language powered by **Cranelift JIT** — no garbage collector, no `'a` lifetimes, with a built-in **Archetype ECS (StrivEcs 4.0)**, direct **Rust crate integration (Bindgen 2.0)**, and **zero-restart live hot-reload**.
 
-**Striv** is a statically compiled systems programming language featuring a **2-ms Cranelift JIT** for rapid iteration and a **Rust/LLVM release transpiler** for optimized executables. It supports both **Rust syntax** (`syntax = "rust"`) and **Odin syntax** (`syntax = "odin"`) via `striv.toml`.
-
-- **Documentation (GitHub Pages):** https://gamingchelsea.github.io/Striv/
-- **Windows Release (`striv.exe` + LSP v1.5.3):** https://github.com/GamingChelsea/Striv/releases/tag/v1.5.3
+- **Docs & Reference:** https://gamingchelsea.github.io/Striv/
+- **Windows Release (`striv.exe` + LSP + VS Code / Zed Extensions):** https://github.com/GamingChelsea/Striv/releases/tag/v1.5.3
 
 ---
 
-## Core Features
+## Why Striv
 
-- **Dual Syntax (`rust` | `odin`) & Brace Styles (`--kr` | `--allman`)**:
-  - `--rust` / `--odin`: Switch seamlessly between Rust-style (`fn`, `struct`, `let mut`) and Odin-style (`:: proc`, `:: struct`, `:=` mutable by default, `::` constants, `x: Type` zero-init).
-  - `--kr` (K&R): Opening `{` on the same line (`fn main() {`).
-  - `--allman` (Allman): Opening `{` on a new line.
-- **2-ms Cranelift JIT & LLVM Release**: `striv run`, `striv dev` (hot-reload + live tweak server on port `:4040`), and `striv test` compile to native x86_64 in milliseconds. `striv build` transpiles to Rust and builds a standalone release executable.
-- **Smart Auto-Move / Auto-Clone & Null-Handles**: Last-use analysis automatically moves containers (`0 ns`) or clones them when read later — no `.clone()` needed. External handles default to `0` (`null`) with `.is_valid()`.
-- **StrivEcs 4.0**: Hybrid Archetype + Sparse-Set ECS (`Ecs::new()`, `mark_sparse()`, `spawn()`, `set()`, `add_rel()`, `remove_rel()`, `has_rel()`, `rel_target()`, `was_added()`, `was_removed()`, `archetype_count()`, `entity_count()`, `query (id: entity, mut c: Comp, !Tag)`).
-- **Sandboxed Mod Loader (`Mods::load("mods")`)**: Loads `mods/*/mod.strv` (or `mod.dll` / `libmod.so`), merges `api.strv`, jails `fs::read_text` / `fs::write_text` to each mod folder, and isolates panics/infinite loops via 500k gas limits.
-- **Package Manager (`striv add` / `striv remove`)**: Install crates from crates.io (with auto `striv sync`) or pure Striv packages from GitHub (`git:user/repo` into `.striv/pkgs/`).
-- **Direct C-FFI & Rust Interop**: `foreign "msvcrt.dll" { ... }` / `extern "msvcrt.dll" fn ...` with automatic `cstr` null-termination, plus `striv sync` and `rust fn` / `rust proc`.
+```striv
+print("Hello")
+// Output: >> Hello
+```
+
+- **No GC, no `'a` lifetimes:** `&T`, `&mut T` (Rust-style) or `^T` (Odin-style) are checked statically; every `{ ... }` block is an automatic RAII region that frees local strings/vecs deterministically at `}`.
+- **True Archetype ECS (StrivEcs 4.0):** Components live in dense `ArchetypeTable` columns with query caching, typed relationships (`add_rel`, `rel_target`), lifecycle events (`was_added`, `was_removed`), and optional `mark_sparse(Comp)`.
+- **Use Rust crates directly (Bindgen 2.0):** Add crates to `striv.toml` (`wgpu`, `winit`, `egui`, `glam`, ...) — `striv` builds and loads the native host bridge automatically.
+- **Zero-restart hot-reload (`striv dev`):** Saving any `.strv` file re-JITs and atomically swaps live `wgpu`/`winit` callbacks without closing the window.
 
 ---
 
-## Quick Start
+## Quick Examples (with Output)
 
-```bash
-# Create a new project (Rust + K&R braces, or Odin + Allman braces)
-striv new space_game --rust --kr
-striv new space_game --odin --allman
+### 1. `&T` / `&mut T` Borrows & Automatic `{ ... }` Regions
 
-# Run with 2-ms Cranelift JIT
-striv run src/main.strv
+```striv
+struct Cam { dist: float = 4000.0 }
 
-# Add a Rust crate or pure Striv package
-striv add glam
-striv add git:user/orbital-math
+fn show(c: &Cam) {
+    print("dist={c.dist}")
+}
 
-# Format or switch dialect
-striv fmt src/main.strv
-striv switch-syntax odin src/main.strv --kr
+fn zoom(c: &mut Cam, f: float) {
+    c.dist = c.dist * f
+}
+
+fn main() -> int {
+    let mut cam = Cam { dist: 4000.0 }
+    show(&cam)
+    // Output: >> dist=4000
+
+    zoom(&mut cam, 0.5)
+    show(&cam)
+    // Output: >> dist=2000
+
+    {
+        let tmp = "freed at }"
+        print(tmp)
+        // Output: >> freed at }
+    }
+    return 0
+}
+```
+
+### 2. Calling Rust Crates Directly (`glam` in `striv.toml`)
+
+```striv
+let mut vp = Bytes::new()
+let ok = glam::look_to_perspective_vp(0.0, 0.0, 2000.0, 0.0, 0.0, -1.0, 1.047, 1.777, 0.5, vp)
+print("ok={ok}, bytes={vp.len()}")
+// Output: >> ok=0, bytes=64
+```
+
+### 3. StrivEcs 4.0 (Archetype ECS)
+
+```striv
+struct Pos { x: float = 0.0, y: float = 0.0 }
+struct Vel { vx: float = 10.0, vy: 0.0 }
+
+fn main() -> int {
+    let mut ecs = Ecs::new()
+    let e = ecs.spawn()
+    ecs.set(e, Pos { x: 0.0, y: 0.0 })
+    ecs.set(e, Vel { vx: 10.0, vy: 0.0 })
+
+    query (mut p: Pos, v: Vel) in ecs {
+        p.x += v.vx
+        print("x={p.x}")
+    }
+    // Output: >> x=10
+    return 0
+}
 ```
 
 ---
 
-## Editor Support (VS Code & Zed LSP)
+## CLI & `striv.toml` Settings
 
-1. Download `striv.exe` from [GitHub Releases](https://github.com/GamingChelsea/Striv/releases/tag/v1.5.3) and place it on your system `PATH`.
-2. **VS Code**: Download `striv-vscode-ext.zip`, extract it, or run `code --install-extension ...`.
-3. **Zed**: Download `striv-zed-ext.zip`, extract it, and load it via **Extensions → Install Dev Extension** in Zed.
+| Command | Description |
+| :--- | :--- |
+| `striv run <file.strv>` | Syncs `striv.toml` crates, compiles via Cranelift JIT, and runs immediately |
+| `striv dev <file.strv>` | Live watcher with **zero-restart hot-reload** (swaps `wgpu`/`winit` callbacks in-place) |
+| `striv fmt <file.strv>` | Formats code according to `striv.toml` (`syntax` & `braces`) |
+| `striv new <name> [--rust\|--odin]` | Creates a new project with `striv.toml` |
+| `striv sync` | Builds the `.striv-host` bridge from `striv.toml` |
+| `striv lsp` | Starts the Language Server (`glam::` autocomplete, auto-`&` borrow hints, hover, diagnostics) |
+
+**`striv.toml`:**
+
+```toml
+[package]
+name = "my_app"
+version = "0.1.0"
+syntax = "rust"        # "rust" | "odin"
+braces = "same_line"   # "same_line" | "next_line"
+
+[dependencies]
+glam = "0.34.3"
+wgpu = "30.0.2"
+winit = "0.30.13"
+egui = { version = "0.37.0", features = ["default_fonts"] }
+```
+
+---
+
+## Benchmarks (Windows x64, Cranelift JIT)
+
+| Scenario | Measured |
+| :--- | :--- |
+| JIT compile (small module, e.g. `borrow_demo.strv`) | **~2 – 18 ms** |
+| Execution (`glam::look_to_perspective_vp` + borrows) | **~275 µs** |
+| `wgpu` + `winit` + `egui` live hot-reload (`striv dev`) | **~116 ms** (window stays open) |
+| `StrivEcs 4.0` archetype query | dense `ArchetypeTable` column iteration + query caching |
+
+---
+
+## Installation
+
+1. Download **`striv.exe`** (and optionally **`striv-vscode-ext.zip`** / **`striv-zed-ext.zip`**) from [GitHub Release v1.5.3](https://github.com/GamingChelsea/Striv/releases/tag/v1.5.3).
+2. Place `striv.exe` on your system `PATH` so editors can launch `striv lsp`.

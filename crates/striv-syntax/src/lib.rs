@@ -189,6 +189,14 @@ pub enum Stmt {
         var: String,
         body: Vec<Stmt>,
     },
+    BorrowGroup {
+        vars: Vec<String>,
+        body: Vec<Stmt>,
+    },
+    Region {
+        name: String,
+        body: Vec<Stmt>,
+    },
     Select {
         arms: Vec<SelectRecvArm>,
         timeout: Option<(Expr, Vec<Stmt>)>,
@@ -407,6 +415,10 @@ pub enum Token {
     Shared,
     #[token("lock")]
     Lock,
+    #[token("borrow")]
+    Borrow,
+    #[token("region")]
+    Region,
     #[token("parallel")]
     Parallel,
     #[token("select")]
@@ -578,6 +590,8 @@ impl Token {
             Token::Spawn => "`spawn`".to_string(),
             Token::Shared => "`shared`".to_string(),
             Token::Lock => "`lock`".to_string(),
+            Token::Borrow => "`borrow`".to_string(),
+            Token::Region => "`region`".to_string(),
             Token::Parallel => "`parallel`".to_string(),
             Token::Select => "`select`".to_string(),
             Token::Timeout => "`timeout`".to_string(),
@@ -688,6 +702,17 @@ impl Parser {
             .get(self.pos)
             .map(|(_, s)| s.clone())
             .unwrap_or(self.src_len..self.src_len)
+    }
+
+    fn has_newline_before_peek(&self) -> bool {
+        if self.pos > 0 && self.pos < self.tokens.len() {
+            let prev_end = self.tokens[self.pos - 1].1.end;
+            let next_start = self.tokens[self.pos].1.start;
+            if prev_end <= next_start && next_start <= self.src.len() {
+                return self.src[prev_end..next_start].contains('\n');
+            }
+        }
+        false
     }
 
     fn peek(&self) -> Option<&Token> {
@@ -1295,6 +1320,9 @@ impl Parser {
                 self.next();
                 true
             } else {
+                if !is_shared && self.peek() == Some(&Token::Borrow) {
+                    self.next();
+                }
                 false
             };
             let Some(Token::Ident(p_name)) = self.next() else {
@@ -1302,12 +1330,13 @@ impl Parser {
             };
             self.expect(Token::Colon);
             let raw_ty = self.parse_type_name();
+            let param_mut = is_mut || raw_ty.starts_with("&mut ");
             let ty_name = if is_shared {
                 format!("shared:{}", raw_ty)
             } else {
                 raw_ty
             };
-            params.push((p_name, ty_name, is_mut));
+            params.push((p_name, ty_name, param_mut));
             if self.peek() == Some(&Token::Comma) {
                 self.next();
             }
@@ -1507,6 +1536,7 @@ impl Parser {
                     value: self.parse_expr(),
                 }
             }
+            Some(Token::LBrace) => Stmt::Block(self.parse_block()),
             Some(Token::Lock) => {
                 self.next();
                 let Some(Token::Ident(var)) = self.next() else {
@@ -1514,6 +1544,40 @@ impl Parser {
                 };
                 Stmt::Lock {
                     var,
+                    body: self.parse_block(),
+                }
+            }
+            Some(Token::Borrow) => {
+                self.next();
+                let mut vars = Vec::new();
+                loop {
+                    let Some(Token::Ident(v)) = self.next() else {
+                        self.error("Expected variable name in `borrow` group");
+                    };
+                    vars.push(v);
+                    if self.peek() == Some(&Token::Comma) {
+                        self.next();
+                    } else {
+                        break;
+                    }
+                }
+                Stmt::BorrowGroup {
+                    vars,
+                    body: self.parse_block(),
+                }
+            }
+            Some(Token::Region) => {
+                self.next();
+                let name = if let Some(Token::Ident(_)) = self.peek() {
+                    let Some(Token::Ident(n)) = self.next() else {
+                        unreachable!()
+                    };
+                    n
+                } else {
+                    "_anon".to_string()
+                };
+                Stmt::Region {
+                    name,
                     body: self.parse_block(),
                 }
             }
@@ -1700,13 +1764,14 @@ impl Parser {
                     }
                 } else if self.peek() == Some(&Token::LParen) {
                     let args = self.parse_args();
-                    if self.peek() == Some(&Token::LBrace) {
+                    if self.peek() == Some(&Token::LBrace) && !self.has_newline_before_peek() {
                         let body = self.parse_block();
                         Stmt::BlockCall { name, args, body }
                     } else {
                         Stmt::Call { name, args }
                     }
                 } else if self.peek() == Some(&Token::LBrace)
+                    && !self.has_newline_before_peek()
                     && name
                         .chars()
                         .next()
@@ -1910,6 +1975,18 @@ impl Parser {
     }
 
     fn parse_type_name(&mut self) -> String {
+        if self.peek() == Some(&Token::Amp) {
+            self.next();
+            if self.peek() == Some(&Token::Mut) {
+                self.next();
+                return format!("&mut {}", self.parse_type_name());
+            }
+            return format!("&{}", self.parse_type_name());
+        }
+        if self.peek() == Some(&Token::Caret) {
+            self.next();
+            return format!("^{}", self.parse_type_name());
+        }
         let Some(Token::Ident(base)) = self.next() else {
             self.error("Expected type name");
         };
@@ -1943,6 +2020,17 @@ impl Parser {
     }
 
     fn parse_primary(&mut self) -> Expr {
+        if self.peek() == Some(&Token::Amp) {
+            self.next();
+            if self.peek() == Some(&Token::Mut) {
+                self.next();
+            }
+            return self.parse_atom();
+        }
+        if self.peek() == Some(&Token::Caret) {
+            self.next();
+            return self.parse_atom();
+        }
         let base = self.parse_atom();
         if self.peek() == Some(&Token::Question) {
             self.next(); // consume `?`
@@ -2337,6 +2425,34 @@ fn check_stmts_mut(
                 } else {
                     mut_vars.remove(var);
                 }
+            }
+            Stmt::BorrowGroup { vars, body } => {
+                let mut prev = Vec::new();
+                for v in vars {
+                    match mut_vars.get(v).copied() {
+                        Some(p) => {
+                            prev.push((v.clone(), p));
+                            mut_vars.insert(v.clone(), false);
+                        }
+                        None => {
+                            let pos = src.rfind(v).unwrap_or(0);
+                            errors.push(ParseError {
+                                message: format!("Unknown variable `{}` in borrow group", v),
+                                span: pos..(pos + v.len()),
+                            });
+                        }
+                    }
+                }
+                check_stmts_mut(src, body, mut_vars, errors);
+                for (v, p) in prev {
+                    mut_vars.insert(v, p);
+                }
+            }
+            Stmt::Region { body, .. } | Stmt::Block(body) => {
+                let saved_keys: std::collections::HashSet<String> =
+                    mut_vars.keys().cloned().collect();
+                check_stmts_mut(src, body, mut_vars, errors);
+                mut_vars.retain(|k, _| saved_keys.contains(k));
             }
             Stmt::Match { target, arms } => {
                 let has_wildcard = arms.iter().any(|(p, _)| matches!(p, MatchPat::Wildcard));
@@ -3132,5 +3248,67 @@ fn step(mut ecs: Ecs) {
         let errs = check_diagnostics("fn main() { let x = 0x0B0E1ssssss }");
         assert!(!errs.is_empty(), "Expected invalid hex literal error");
         assert!(errs[0].message.contains("Invalid hex literal"));
+    }
+}
+
+#[cfg(test)]
+mod region_borrow_tests {
+    use super::*;
+
+    #[test]
+    fn test_borrow_group_freezes_and_restores_mutability() {
+        let bad = "fn main() -> int {\n    let mut x = 10\n    borrow x {\n        x = 20\n    }\n    return x\n}";
+        let errs = check_diagnostics(bad);
+        assert!(
+            errs.iter().any(|e| e.message.contains("not `mut`")),
+            "expected immutability error inside borrow group"
+        );
+
+        let good = "fn main() -> int {\n    let mut x = 10\n    borrow x {\n        let y = x + 1\n    }\n    x = 20\n    return x\n}";
+        let errs_good = check_diagnostics(good);
+        assert!(errs_good.is_empty(), "expected no errors");
+    }
+
+    #[test]
+    fn test_borrow_param_disallows_mutation() {
+        let src = "fn f(borrow x: int) -> int {\n    x = 5\n    return x\n}";
+        let errs = check_diagnostics(src);
+        assert!(
+            errs.iter().any(|e| e.message.contains("not `mut`")),
+            "expected immutability error on borrow param"
+        );
+    }
+
+    #[test]
+    fn test_region_scoping_prevents_escape() {
+        let src = "fn main() -> int {\n    region tmp {\n        let mut a = 1\n    }\n    a = 2\n    return 0\n}";
+        let errs = check_diagnostics(src);
+        assert!(
+            errs.iter().any(|e| e.message.contains("Unknown variable")),
+            "expected Unknown variable after region exit"
+        );
+    }
+}
+
+#[cfg(test)]
+mod ref_borrow_tests {
+    use super::*;
+
+    #[test]
+    fn test_ref_and_mut_ref_params() {
+        let bad = "fn f(x: &int) -> int {\n    x = 5\n    return x\n}";
+        let errs = check_diagnostics(bad);
+        assert!(errs.iter().any(|e| e.message.contains("not `mut`")));
+
+        let good = "fn f(x: &int) -> int { return x }\nfn g(x: &mut int) -> int { x = 5\n return x }\nfn main() -> int {\n    let mut a = 1\n    let b = f(&a)\n    let c = g(&mut a)\n    return b + c\n}";
+        let errs_good = check_diagnostics(good);
+        assert!(errs_good.is_empty());
+    }
+
+    #[test]
+    fn test_block_scoping_isolates_vars() {
+        let src = "fn main() -> int {\n    {\n        let mut tmp = 1\n    }\n    tmp = 2\n    return 0\n}";
+        let errs = check_diagnostics(src);
+        assert!(errs.iter().any(|e| e.message.contains("Unknown variable")));
     }
 }

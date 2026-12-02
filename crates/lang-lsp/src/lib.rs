@@ -1156,6 +1156,8 @@ impl LanguageServer for StrivLsp {
         let keywords_with_space = [
             "use",
             "tweak",
+            "borrow",
+            "region",
             "const",
             "enum",
             "match",
@@ -1322,15 +1324,72 @@ impl LanguageServer for StrivLsp {
                 });
             }
             for func in prog.functions.iter().filter(|f| !f.name.contains("__")) {
+                let snip = if func.params.is_empty() {
+                    format!("{}($0)", func.name)
+                } else {
+                    let args: Vec<String> = func
+                        .params
+                        .iter()
+                        .enumerate()
+                        .map(|(i, (pn, pt, _))| {
+                            if pt.starts_with("&mut ") {
+                                format!("&mut ${{{}:{}}}", i + 1, pn)
+                            } else if pt.starts_with('&') {
+                                format!("&${{{}:{}}}", i + 1, pn)
+                            } else if pt.starts_with('^') {
+                                format!("^${{{}:{}}}", i + 1, pn)
+                            } else {
+                                format!("${{{}:{}}}", i + 1, pn)
+                            }
+                        })
+                        .collect();
+                    format!("{}({})", func.name, args.join(", "))
+                };
                 items.push(CompletionItem {
                     label: func.name.clone(),
                     kind: Some(CompletionItemKind::FUNCTION),
-                    insert_text: Some(format!("{}($0)", func.name)),
+                    insert_text: Some(snip),
                     insert_text_format: Some(InsertTextFormat::SNIPPET),
                     detail: Some(format_fn_sig(func)),
                     sort_text: Some(format!("0_{}", func.name)),
                     ..Default::default()
                 });
+            }
+            if let Some(open_paren) = before_cursor.rfind('(') {
+                let before_paren = before_cursor[..open_paren].trim_end();
+                let callee: String = before_paren
+                    .chars()
+                    .rev()
+                    .take_while(|c| c.is_alphanumeric() || *c == '_')
+                    .collect::<String>()
+                    .chars()
+                    .rev()
+                    .collect();
+                if let Some(func) = prog.functions.iter().find(|f| f.name == callee) {
+                    let arg_idx = before_cursor[open_paren + 1..].matches(',').count();
+                    if let Some((_, pt, _)) = func.params.get(arg_idx) {
+                        let prefix = if pt.starts_with("&mut ") {
+                            "&mut "
+                        } else if pt.starts_with('&') {
+                            "&"
+                        } else if pt.starts_with('^') {
+                            "^"
+                        } else {
+                            ""
+                        };
+                        if !prefix.is_empty() {
+                            for (vn, vt) in collect_visible_vars(&lines, pos.line as usize) {
+                                items.push(CompletionItem {
+                                    label: format!("{}{}", prefix, vn),
+                                    kind: Some(CompletionItemKind::VARIABLE),
+                                    detail: Some(format!("borrow {} ({})", vt, pt)),
+                                    sort_text: Some(format!("00_{}", vn)),
+                                    ..Default::default()
+                                });
+                            }
+                        }
+                    }
+                }
             }
         }
         for (fn_name, sig, mod_name) in unimported_fns {
@@ -1347,6 +1406,27 @@ impl LanguageServer for StrivLsp {
                 sort_text: Some(format!("1_{}", fn_name)),
                 ..Default::default()
             });
+        }
+
+        // Suggest dynamic bridge crate namespaces (e.g. `Glam::`, `Wgpu::`, `Egui::`)
+        if let Some(meta_txt) = find_project_bridge_meta(&params.text_document_position.text_document.uri) {
+            let mut seen_ns = std::collections::HashSet::new();
+            for seg in meta_txt.split("\"name\":\"").skip(1) {
+                if let Some((full_name, _)) = seg.split_once('"') {
+                    if let Some((ns, _)) = full_name.split_once("__") {
+                        if seen_ns.insert(ns.to_string()) {
+                            items.push(CompletionItem {
+                                label: ns.to_string(),
+                                kind: Some(CompletionItemKind::MODULE),
+                                insert_text: Some(format!("{}::", ns)),
+                                detail: Some("Rust Crate (Bindgen 2.0)".to_string()),
+                                sort_text: Some(format!("0_{}", ns)),
+                                ..Default::default()
+                            });
+                        }
+                    }
+                }
+            }
         }
 
         // Suggest auto-bindgen type names (e.g. `Rng`, `Window`, `Key`) with auto-import if missing
@@ -1467,6 +1547,33 @@ impl LanguageServer for StrivLsp {
                 }),
                 range: None,
             }));
+        }
+
+        if let Some(meta_txt) = find_project_bridge_meta(&params.text_document_position_params.text_document.uri) {
+            let lookup_lower = lookup_key.to_lowercase();
+            for seg in meta_txt.split("\"name\":\"").skip(1) {
+                if let Some((full_name, rest)) = seg.split_once('"') {
+                    if full_name.to_lowercase() == lookup_lower {
+                        let sig = rest
+                            .split("\"sig\":\"")
+                            .nth(1)
+                            .and_then(|s| s.split('"').next())
+                            .unwrap_or("");
+                        let md = format!(
+                            "```striv\n{}  // sig: {}\n```\n*(Dynamic Rust Crate Bridge — Bindgen 2.0)*",
+                            full_name.replace("__", "::"),
+                            sig
+                        );
+                        return Ok(Some(Hover {
+                            contents: HoverContents::Markup(MarkupContent {
+                                kind: MarkupKind::Markdown,
+                                value: md,
+                            }),
+                            range: None,
+                        }));
+                    }
+                }
+            }
         }
 
         if let Some((c_name, val)) = lang_runtime::generated_bridge::exported_constants()

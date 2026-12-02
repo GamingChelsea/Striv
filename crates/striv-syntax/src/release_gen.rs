@@ -445,6 +445,13 @@ fn emit_stmt(stmt: &Stmt, structs: &HashSet<String>, level: usize, out: &mut Str
         Stmt::Return(e) => {
             out.push_str(&format!("{}return {};\n", ind, emit_expr(e, structs)));
         }
+        Stmt::BorrowGroup { body, .. } | Stmt::Region { body, .. } => {
+            out.push_str(&format!("{}{{\n", ind));
+            for s in body {
+                emit_stmt(s, structs, level + 1, out);
+            }
+            out.push_str(&format!("{}}}\n", ind));
+        }
     }
 }
 

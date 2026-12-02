@@ -1,163 +1,146 @@
-import { useCallback, useEffect, useState } from 'react'
-import {
-  BasicsChapter,
-  EnumsGenericsChapter,
-  StructsChapter,
-  UnitsChapter,
-} from './chapters/FundamentalsAndTypes'
-import {
-  CliChapter,
-  FromOdinChapter,
-  FromRustChapter,
-  OverviewChapter,
-} from './chapters/IntroAndGuides'
-import { KeywordsTypesChapter } from './chapters/KeywordsTypesChapter'
-import { ReferenceDocsChapter } from './chapters/ReferenceDocsChapter'
-import {
-  ConcurrencyChapter,
-  EcsChapter,
-  NetworkingChapter,
-} from './chapters/ConcurrencyEcsNet'
-import {
-  ModdingInteropChapter,
-  StdlibTestingChapter,
-} from './chapters/ModdingAndStdlib'
-import { Layout } from './components/Layout'
-import { SearchModal } from './components/SearchModal'
-import { CHAPTERS, ChapterId, DialectMode, LangMode, ThemeMode } from './types/docs'
+import { useCallback, useState } from 'react'
+import { Moon, Sun } from 'lucide-react'
+import { CliPage } from './pages/CliPage'
+import { DocsPage } from './pages/DocsPage'
+import { EcsPage } from './pages/EcsPage'
+import { HomePage } from './pages/HomePage'
+import { DialectMode, LangMode, ThemeMode, tr } from './types/docs'
 
-function parseInitialChapter(): ChapterId {
-  const hash = window.location.hash.replace('#', '').split('/')[0]
-  if (CHAPTERS.some((c) => c.id === hash)) {
-    return hash as ChapterId
-  }
-  return 'overview'
+type PageId = 'home' | 'docs' | 'ecs' | 'cli'
+
+function initialPage(): PageId {
+  const h = window.location.hash.replace('#', '').split('/')[0]
+  if (h === 'docs' || h === 'ecs' || h === 'cli') return h
+  return 'home'
 }
 
 export function App() {
-  const [activeChapter, setActiveChapter] = useState<ChapterId>(parseInitialChapter)
-  const [dialect, setDialect] = useState<DialectMode>(() => {
-    const saved = localStorage.getItem('striv_docs_dialect')
-    return saved === 'odin' ? 'odin' : 'rust'
-  })
-  const [theme, setTheme] = useState<ThemeMode>(() => {
-    const saved = localStorage.getItem('striv_docs_theme')
-    return saved === 'dark' ? 'dark' : 'light'
-  })
-  const [lang, setLang] = useState<LangMode>(() => {
-    const saved = localStorage.getItem('striv_docs_lang')
-    return saved === 'de' ? 'de' : 'en'
-  })
-  const [searchOpen, setSearchOpen] = useState(false)
+  const [page, setPage] = useState<PageId>(initialPage)
+  const [dialect, setDialect] = useState<DialectMode>(() =>
+    localStorage.getItem('striv_docs_dialect') === 'odin' ? 'odin' : 'rust',
+  )
+  const [theme, setTheme] = useState<ThemeMode>(() =>
+    localStorage.getItem('striv_docs_theme') === 'light' ? 'light' : 'dark',
+  )
+  const [lang, setLang] = useState<LangMode>(() =>
+    localStorage.getItem('striv_docs_lang') === 'en' ? 'en' : 'de',
+  )
 
-  const handleToggleDialect = useCallback((next: DialectMode) => {
-    setDialect(next)
-    localStorage.setItem('striv_docs_dialect', next)
+  const navigate = useCallback((next: PageId) => {
+    setPage(next)
+    window.history.replaceState(null, '', `#${next}`)
+    window.scrollTo({ top: 0, behavior: 'auto' })
   }, [])
 
-  const handleToggleTheme = useCallback(() => {
-    setTheme((prev) => {
-      const next = prev === 'dark' ? 'light' : 'dark'
-      localStorage.setItem('striv_docs_theme', next)
-      return next
-    })
-  }, [])
-
-  const handleToggleLang = useCallback((next: LangMode) => {
-    setLang(next)
-    localStorage.setItem('striv_docs_lang', next)
-  }, [])
-
-  const navigate = useCallback((chapter: ChapterId, sectionId?: string) => {
-    setActiveChapter(chapter)
-    window.history.replaceState(null, '', sectionId ? `#${chapter}/${sectionId}` : `#${chapter}`)
-    requestAnimationFrame(() => {
-      if (sectionId) {
-        const el = document.getElementById(sectionId)
-        if (el) {
-          el.scrollIntoView({ behavior: 'smooth', block: 'start' })
-          return
-        }
-      }
-      window.scrollTo({ top: 0, behavior: 'auto' })
-    })
-  }, [])
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault()
-        setSearchOpen((prev) => !prev)
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [])
+  const isDark = theme === 'dark'
+  const navBtn = (id: PageId, label: string) => {
+    const active = page === id
+    return (
+      <button
+        key={id}
+        onClick={() => navigate(id)}
+        className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+          active
+            ? 'bg-emerald-500/15 text-emerald-500'
+            : isDark
+              ? 'text-zinc-400 hover:text-zinc-100'
+              : 'text-zinc-600 hover:text-zinc-900'
+        }`}
+      >
+        {label}
+      </button>
+    )
+  }
 
   return (
-    <>
-      <Layout
-        activeChapter={activeChapter}
-        dialect={dialect}
-        theme={theme}
-        lang={lang}
-        onNavigate={navigate}
-        onToggleDialect={handleToggleDialect}
-        onToggleTheme={handleToggleTheme}
-        onToggleLang={handleToggleLang}
-        onOpenSearch={() => setSearchOpen(true)}
+    <div className={isDark ? 'min-h-screen bg-zinc-950 text-zinc-100' : 'min-h-screen bg-zinc-50 text-zinc-900'}>
+      <header
+        className={`sticky top-0 z-30 border-b backdrop-blur ${
+          isDark ? 'border-zinc-800 bg-zinc-950/90' : 'border-zinc-200 bg-white/90'
+        }`}
       >
-        {activeChapter === 'overview' && (
-          <OverviewChapter dialect={dialect} theme={theme} lang={lang} />
-        )}
-        {activeChapter === 'cli' && <CliChapter dialect={dialect} theme={theme} lang={lang} />}
-        {activeChapter === 'from-rust' && (
-          <FromRustChapter dialect={dialect} theme={theme} lang={lang} />
-        )}
-        {activeChapter === 'from-odin' && (
-          <FromOdinChapter dialect={dialect} theme={theme} lang={lang} />
-        )}
-        {activeChapter === 'basics' && (
-          <BasicsChapter dialect={dialect} theme={theme} lang={lang} />
-        )}
-        {activeChapter === 'structs' && (
-          <StructsChapter dialect={dialect} theme={theme} lang={lang} />
-        )}
-        {activeChapter === 'enums-generics' && (
-          <EnumsGenericsChapter dialect={dialect} theme={theme} lang={lang} />
-        )}
-        {activeChapter === 'units' && (
-          <UnitsChapter dialect={dialect} theme={theme} lang={lang} />
-        )}
-        {activeChapter === 'keywords-types' && (
-          <KeywordsTypesChapter dialect={dialect} theme={theme} lang={lang} />
-        )}
-        {activeChapter === 'reference' && (
-          <ReferenceDocsChapter dialect={dialect} theme={theme} lang={lang} />
-        )}
-        {activeChapter === 'concurrency' && (
-          <ConcurrencyChapter dialect={dialect} theme={theme} lang={lang} />
-        )}
-        {activeChapter === 'ecs' && <EcsChapter dialect={dialect} theme={theme} lang={lang} />}
-        {activeChapter === 'networking' && (
-          <NetworkingChapter dialect={dialect} theme={theme} lang={lang} />
-        )}
-        {activeChapter === 'modding-interop' && (
-          <ModdingInteropChapter dialect={dialect} theme={theme} lang={lang} />
-        )}
-        {activeChapter === 'stdlib-testing' && (
-          <StdlibTestingChapter dialect={dialect} theme={theme} lang={lang} />
-        )}
-      </Layout>
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4">
+          <div className="flex items-center gap-6">
+            <button onClick={() => navigate('home')} className="flex items-center gap-2 font-bold tracking-tight">
+              <span className="inline-flex h-6 w-6 items-center justify-center rounded bg-emerald-600 text-xs font-bold text-white">
+                S
+              </span>
+              <span>Striv</span>
+              <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[11px] text-emerald-500">
+                v1.5.3
+              </span>
+            </button>
+            <nav className="hidden items-center gap-1 sm:flex">
+              {navBtn('home', tr(lang, 'Start', 'Start'))}
+              {navBtn('docs', 'Docs')}
+              {navBtn('ecs', 'ECS')}
+              {navBtn('cli', tr(lang, 'CLI & Config', 'CLI & Config'))}
+            </nav>
+          </div>
 
-      <SearchModal
-        open={searchOpen}
-        theme={theme}
-        lang={lang}
-        onClose={() => setSearchOpen(false)}
-        onNavigate={navigate}
-      />
-    </>
+          <div className="flex items-center gap-2 text-xs">
+            <button
+              onClick={() => {
+                const next = dialect === 'rust' ? 'odin' : 'rust'
+                setDialect(next)
+                localStorage.setItem('striv_docs_dialect', next)
+              }}
+              className={`rounded border px-2 py-1 font-mono ${
+                isDark ? 'border-zinc-800 hover:bg-zinc-900' : 'border-zinc-200 hover:bg-zinc-100'
+              }`}
+            >
+              {dialect === 'rust' ? 'Rust' : 'Odin'}
+            </button>
+            <button
+              onClick={() => {
+                const next = lang === 'de' ? 'en' : 'de'
+                setLang(next)
+                localStorage.setItem('striv_docs_lang', next)
+              }}
+              className={`rounded border px-2 py-1 font-mono ${
+                isDark ? 'border-zinc-800 hover:bg-zinc-900' : 'border-zinc-200 hover:bg-zinc-100'
+              }`}
+            >
+              {lang.toUpperCase()}
+            </button>
+            <button
+              onClick={() => {
+                const next = isDark ? 'light' : 'dark'
+                setTheme(next)
+                localStorage.setItem('striv_docs_theme', next)
+              }}
+              className={`rounded border p-1.5 ${
+                isDark ? 'border-zinc-800 hover:bg-zinc-900' : 'border-zinc-200 hover:bg-zinc-100'
+              }`}
+              aria-label="Toggle theme"
+            >
+              {isDark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+            </button>
+            <a
+              href="https://github.com/GamingChelsea/Striv"
+              target="_blank"
+              rel="noreferrer"
+              className={`hidden rounded border px-2.5 py-1 font-medium sm:inline-block ${
+                isDark ? 'border-zinc-800 hover:bg-zinc-900' : 'border-zinc-200 hover:bg-zinc-100'
+              }`}
+            >
+              GitHub
+            </a>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-6xl px-4">
+        {page === 'home' && <HomePage dialect={dialect} theme={theme} lang={lang} onNavigate={navigate} />}
+        {page === 'docs' && <DocsPage dialect={dialect} theme={theme} lang={lang} />}
+        {page === 'ecs' && <EcsPage dialect={dialect} theme={theme} lang={lang} />}
+        {page === 'cli' && <CliPage dialect={dialect} theme={theme} lang={lang} />}
+      </main>
+
+      <footer className={`mt-16 border-t py-6 text-center text-xs ${isDark ? 'border-zinc-800 text-zinc-500' : 'border-zinc-200 text-zinc-500'}`}>
+        Striv v1.5.3 · Cranelift JIT · StrivEcs 4.0 · Bindgen 2.0
+      </footer>
+    </div>
   )
 }
 

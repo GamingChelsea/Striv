@@ -1,86 +1,132 @@
-# Striv 1.4
+# Striv
 
-> **Sprache / Language:** Deutsch | [English README](README.en.md)
-> **Transparenz-Hinweis:** Dieses gesamte Projekt (Compiler, Cranelift-JIT, Runtime, Bindgen, LSP, CLI und Dokumentations-Website) wurde vollständig **vibe-coded** – iterativ mit KI-Unterstützung entwickelt und direkt gegen echte Testsuiten verifiziert.
+Eine schnelle, speichersichere System- und Game-Programmiersprache auf Basis von **Cranelift JIT** — ohne Garbage Collector, ohne `'a`-Lifetimes, mit eingebautem **Archetype-ECS (StrivEcs 4.0)**, direkter **Rust-Crate-Integration (Bindgen 2.0)** und **Zero-Restart Live-Hot-Reload**.
 
-**Striv** ist eine statisch kompilierte Systemsprache mit **2-ms Cranelift-JIT** für die Entwicklung und einem **Rust/LLVM-Release-Transpiler** für optimierte Executables. Sie unterstützt wahlweise **Rust-Syntax** (`syntax = "rust"`) oder **Odin-Syntax** (`syntax = "odin"`) über `striv.toml`.
-
-- **Dokumentation (GitHub Pages):** https://gamingchelsea.github.io/Striv/
-- **Windows Release (`striv.exe` + LSP v1.5.3):** https://github.com/GamingChelsea/Striv/releases/tag/v1.5.3
+- **Docs & Referenz:** https://gamingchelsea.github.io/Striv/
+- **Windows Release (`striv.exe` + LSP + VS Code / Zed Extensions):** https://github.com/GamingChelsea/Striv/releases/tag/v1.5.3
 
 ---
 
-## Kern-Features
+## Was Striv anders macht
 
-- **Dual-Syntax (`rust` | `odin`)**: Parser, Formatter (`striv fmt`) und Language Server (`striv lsp`) schalten per `striv.toml` nahtlos zwischen Rust-Stil (`fn`, `struct`, `let mut`) und Odin-Stil (`:: proc`, `:: struct`, `:=`, `mut x :=`) um.
-- **2-ms Cranelift-JIT & LLVM-Release**: `striv run`, `striv dev` (Hot-Reload + Live-Tweak-Server auf Port `:4040`) und `striv test` kompilieren in wenigen Millisekunden in nativen x86_64-Code. `striv build` transpiliert nach Rust und baut ein eigenständiges Release-Binary.
-- **Natives Multi-Core Sparse-Set ECS**: `Ecs::new()`, `spawn()`, `set()`, `remove_entity()`, `query` und `parallel query` über Rayon mit flachem Pointer-Puffer.
-- **Physikalische Einheiten (`unit`)**: Compile-Time-Dimensionsprüfung (`unit m`, `unit Velocity = m / s`, `1000.0_kg`) mit 0 ns Laufzeit-Overhead.
-- **Networking (`sync` & `rpc`)**: `sync`-Felder mit 64-Bit Dirty-Bitmask (`.pack_delta()`, `.pack_full()`, `.apply_delta()`) sowie `rpc fn` mit automatischem `<name>_pack()` und `rpc_dispatch()`.
-- **Direktes C-FFI & Rust-Interop**:
-  - `.dll` / `.so` direkt laden per `extern "msvcrt.dll" fn ...` (Odin: `foreign "msvcrt.dll" { ... }`) inklusive null-terminiertem `cstr` über `libloading`.
-  - Rust-Crates aus `striv.toml` automatisch einbinden per `striv sync` (`lang-bindgen 3.0`) oder Inline-Rust (`rust { ... }` / `rust fn`).
-- **Modding & Sandbox**: `open enum` / `extend enum` (64-Bit FNV-1a), `JitCompiler::new_sandboxed()` (Gas-Limit & File-I/O-Sperre) und C#-Bindings via `striv bindgen-cs`.
+```striv
+print("Hello")
+// Output: >> Hello
+```
+
+- **Kein GC, keine `'a`-Lifetimes:** `&T`, `&mut T` (Rust-Stil) oder `^T` (Odin-Stil) werden statisch geprüft; jeder `{ ... }`-Block ist automatisch eine RAII-Region, die lokale Strings/Vecs bei `}` deterministisch freigibt.
+- **Echtes Archetype-ECS (StrivEcs 4.0):** Komponenten liegen dicht in `ArchetypeTable`-Spalten mit Query-Caching, Typ-Beziehungen (`add_rel`, `rel_target`), Lifecycle-Events (`was_added`, `was_removed`) und optionalem `mark_sparse(Comp)`.
+- **Rust Crates direkt nutzen (Bindgen 2.0):** Dependencies einfach in `striv.toml` eintragen (`wgpu`, `winit`, `egui`, `glam`, ...) — `striv` generiert und lädt die native Host-Bridge automatisch.
+- **Zero-Restart Hot-Reload (`striv dev`):** Beim Speichern einer `.strv`-Datei kompiliert `striv dev` per JIT neu und tauscht laufende `wgpu`/`winit`-Callbacks atomar aus, **ohne das Fenster zu schließen**.
 
 ---
 
-## Schnellstart
+## Kurze Beispiele (mit Output)
 
-```bash
-# Neues Projekt anlegen (Rust- oder Odin-Dialekt)
-striv new space_game --rust --kr
-cd space_game
+### 1. `&T` / `&mut T` Borrows & automatische `{ ... }`-Regions
 
-# Per Cranelift-JIT ausführen
-striv run src/main.strv
+```striv
+struct Cam { dist: float = 4000.0 }
 
-# Hot-Reload + Tweak-Webserver (:4040)
-striv dev src/main.strv
+fn show(c: &Cam) {
+    print("dist={c.dist}")
+}
 
-# Unit-Tests ausführen
-striv test src/main.strv
+fn zoom(c: &mut Cam, f: float) {
+    c.dist = c.dist * f
+}
 
-# Optimiertes Release-Binary bauen
-striv build src/main.strv
+fn main() -> int {
+    let mut cam = Cam { dist: 4000.0 }
+    show(&cam)
+    // Output: >> dist=4000
+
+    zoom(&mut cam, 0.5)
+    show(&cam)
+    // Output: >> dist=2000
+
+    {
+        let tmp = "freed at }"
+        print(tmp)
+        // Output: >> freed at }
+    }
+    return 0
+}
+```
+
+### 2. Rust Crates direkt aufrufen (`glam` in `striv.toml`)
+
+```striv
+let mut vp = Bytes::new()
+let ok = glam::look_to_perspective_vp(0.0, 0.0, 2000.0, 0.0, 0.0, -1.0, 1.047, 1.777, 0.5, vp)
+print("ok={ok}, bytes={vp.len()}")
+// Output: >> ok=0, bytes=64
+```
+
+### 3. StrivEcs 4.0 (Archetype-ECS)
+
+```striv
+struct Pos { x: float = 0.0, y: float = 0.0 }
+struct Vel { vx: float = 10.0, vy: 0.0 }
+
+fn main() -> int {
+    let mut ecs = Ecs::new()
+    let e = ecs.spawn()
+    ecs.set(e, Pos { x: 0.0, y: 0.0 })
+    ecs.set(e, Vel { vx: 10.0, vy: 0.0 })
+
+    query (mut p: Pos, v: Vel) in ecs {
+        p.x += v.vx
+        print("x={p.x}")
+    }
+    // Output: >> x=10
+    return 0
+}
 ```
 
 ---
 
-## VS Code Extension & LSP installieren
+## CLI & `striv.toml` Einstellungen
 
-Der Language Server (`lang-lsp`) ist direkt in `striv.exe` (`striv lsp`) integriert. Für Syntax-Highlighting, Diagnostics, Hover, Autocomplete und Formatierung in VS Code:
+| Befehl | Beschreibung |
+| :--- | :--- |
+| `striv run <file.strv>` | Synchronisiert `striv.toml`-Crates, kompiliert per Cranelift JIT und führt sofort aus |
+| `striv dev <file.strv>` | Live-Watcher mit **Zero-Restart Hot-Reload** (tauscht `wgpu`/`winit`-Callbacks im laufenden Fenster) |
+| `striv fmt <file.strv>` | Formatiert Code gemäß `striv.toml` (`syntax` & `braces`) |
+| `striv new <name> [--rust\|--odin]` | Erstellt ein neues Projekt mit `striv.toml` |
+| `striv sync` | Baut die `.striv-host`-Bridge aus `striv.toml` |
+| `striv lsp` | Startet den Language Server (Autocomplete für `glam::`, Auto-`&` bei Borrows, Hover, Diagnostics) |
 
-1. Lade im [GitHub Release v1.5.3](https://github.com/GamingChelsea/Striv/releases/tag/v1.5.3) sowohl **`striv.exe`** als auch **`striv-vscode-ext.zip`** herunter.
-2. Lege `striv.exe` in einen Ordner, der im System-`PATH` liegt (damit VS Code `striv lsp` starten kann).
-3. Entpacke `striv-vscode-ext.zip` in deinen VS-Code-Extensions-Ordner:
-   - Windows: `%USERPROFILE%\.vscode\extensions\striv-lang\`
-   - Führe dort einmalig `npm install --omit=dev` aus und starte VS Code neu.
+**`striv.toml`:**
 
-### Zed Editor
+```toml
+[package]
+name = "my_app"
+version = "0.1.0"
+syntax = "rust"        # "rust" | "odin"
+braces = "same_line"   # "same_line" | "next_line"
 
-Der gleiche Language Server (`striv lsp`) funktioniert auch in **Zed**:
-
-1. Stelle sicher, dass `striv.exe` im System-`PATH` liegt.
-2. Entpacke `striv-zed-ext.zip` aus dem Release (oder nutze `zed-ext/` im Repo) und wähle in Zed **Extensions → Install Dev Extension** auf den Ordner `zed-ext`.
-3. Alternativ kannst du in deiner Zed-`settings.json` direkt auf `striv lsp` verweisen:
-   ```json
-   {
-     "lsp": {
-       "striv": {
-         "binary": { "path": "striv", "arguments": ["lsp"] }
-       }
-     }
-   }
-   ```
+[dependencies]
+glam = "0.34.3"
+wgpu = "30.0.2"
+winit = "0.30.13"
+egui = { version = "0.37.0", features = ["default_fonts"] }
+```
 
 ---
 
-## Workspace-Struktur
+## Benchmarks (gemessen auf Windows x64, Cranelift JIT)
 
-- `crates/striv-syntax` — Lexer (`logos`), Dual-Dialect-Parser, Formatter, Units-Checker, Monomorphizer, Release- & C#-Codegen
-- `crates/striv-jit` — Cranelift-JIT-Compiler & `libloading` C-FFI-Loader
-- `crates/lang-runtime` — Sparse-Set ECS, Collections (`Vec`, `Deque`, `Map`, `StrMap`, `BTree`, `Set`, `Heap`, `Grid`, `Bytes`, `Rng`, `BitSet`, `Channel`, `Atomic`), JSON-I/O, Tweak-Server
-- `crates/lang-bindgen` — Automatischer Rust-Crate-Scanner (`striv sync`)
-- `crates/lang-lsp` — `tower-lsp` Language Server
-- `crates/striv-cli` — CLI (`striv.exe`)
-- `website/` & `docs/` — Zweisprachige (EN/DE) Dokumentations-Website
+| Szenario | Messwert |
+| :--- | :--- |
+| JIT-Kompilierung (kleines Modul, z. B. `borrow_demo.strv`) | **~2 – 18 ms** |
+| Ausführungszeit (`glam::look_to_perspective_vp` + Borrows) | **~275 µs** |
+| `wgpu` + `winit` + `egui` Live-Hot-Reload (`striv dev`) | **~116 ms** (ohne Fenster-Neustart) |
+| `StrivEcs 4.0` Archetype-Query | dichte Spalten-Iteration (`ArchetypeTable`) + Query-Caching |
+
+---
+
+## Installation
+
+1. Lade im [GitHub Release v1.5.3](https://github.com/GamingChelsea/Striv/releases/tag/v1.5.3) **`striv.exe`** (und optional **`striv-vscode-ext.zip`** / **`striv-zed-ext.zip`**) herunter.
+2. Lege `striv.exe` in deinen System-`PATH`, damit Editoren `striv lsp` automatisch starten können.

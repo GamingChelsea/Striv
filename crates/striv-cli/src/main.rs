@@ -8,9 +8,14 @@ fn ensure_project_bridge(entry_file: &std::path::Path) {
     while let Some(dir) = cur {
         let toml = dir.join("striv.toml");
         if toml.exists() {
-            if let Ok((dll_path, _)) = lang_bindgen::sync_project_dynamic(&toml) {
-                if let Err(e) = striv_jit::load_project_bridge(&dll_path) {
-                    eprintln!("[Striv] Warning: {}", e);
+            match lang_bindgen::sync_project_dynamic(&toml) {
+                Ok((dll_path, _)) => {
+                    if let Err(e) = striv_jit::load_project_bridge(&dll_path) {
+                        eprintln!("[Striv] Warning: {}", e);
+                    }
+                }
+                Err(e) => {
+                    eprintln!("[Striv Bindgen] Error syncing {}: {}", toml.display(), e);
                 }
             }
             break;
@@ -192,8 +197,8 @@ fn main() {
                 .get(2)
                 .expect("Please provide a file: striv dev src/main.strv");
 
+            ensure_project_bridge(std::path::Path::new(path));
             lang_runtime::start_tweak_server();
-            let mut last_modified = fs::metadata(path).and_then(|m| m.modified()).ok();
 
             let run_once = |p: &str| {
                 let src = match fs::read_to_string(p) {
@@ -233,13 +238,48 @@ fn main() {
 
             let watch_path = path.clone();
             std::thread::spawn(move || {
-                let mut last_mod = fs::metadata(&watch_path).and_then(|m| m.modified()).ok();
+                let latest_strv_mod = |entry: &str| -> Option<std::time::SystemTime> {
+                    let p = std::path::Path::new(entry);
+                    let dir = p.parent().unwrap_or_else(|| std::path::Path::new("."));
+                    let mut latest = fs::metadata(p).and_then(|m| m.modified()).ok();
+                    if let Ok(rd) = fs::read_dir(dir) {
+                        for ent in rd.flatten() {
+                            let ep = ent.path();
+                            if ep.extension().and_then(|e| e.to_str()) == Some("strv") {
+                                if let Ok(m) = ep.metadata().and_then(|m| m.modified()) {
+                                    if latest.map(|l| m > l).unwrap_or(true) {
+                                        latest = Some(m);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    latest
+                };
+                let mut last_mod = latest_strv_mod(&watch_path);
                 loop {
-                    std::thread::sleep(std::time::Duration::from_millis(120));
-                    let now_mod = fs::metadata(&watch_path).and_then(|m| m.modified()).ok();
+                    std::thread::sleep(std::time::Duration::from_millis(150));
+                    let now_mod = latest_strv_mod(&watch_path);
                     if now_mod != last_mod {
                         last_mod = now_mod;
-                        std::thread::sleep(std::time::Duration::from_millis(25));
+                        std::thread::sleep(std::time::Duration::from_millis(30));
+                        let t0 = Instant::now();
+                        if let Ok(prog) = striv_syntax::load_program_with_imports(std::path::Path::new(&watch_path)) {
+                            let mut jit = Box::new(JitCompiler::new());
+                            let _ = jit.compile_program(&prog);
+                            let addr = |n: &str| jit.compiled_fns.get(n).map(|p| *p as usize).unwrap_or(0);
+                            if striv_jit::call_bridge_hot_swap(
+                                addr("on_winit_key"),
+                                addr("on_winit_mouse_btn"),
+                                addr("on_winit_mouse_move"),
+                                addr("on_winit_scroll"),
+                                addr("on_winit_redraw"),
+                            ) {
+                                Box::leak(jit);
+                                println!("[Striv Hot-Reload] Swapped live callbacks in {:?} (window kept alive!)", t0.elapsed());
+                                continue;
+                            }
+                        }
                         lang_runtime::request_dev_reload();
                     }
                 }

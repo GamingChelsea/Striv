@@ -35,7 +35,7 @@
 ] @keyword
 
 ((identifier) @keyword
-  (#any-of? @keyword "tweak" "query" "entity" "parallel" "shared" "lock" "select"))
+  (#any-of? @keyword "tweak" "query" "entity" "parallel" "shared" "lock" "select" "borrow" "region"))
 
 (type_identifier) @type
 (primitive_type) @type

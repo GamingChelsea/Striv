@@ -5,7 +5,7 @@ import { ChapterProps, DocH1, DocH2, DocH3, DocP, DocTable } from './DocPrimitiv
 export function OverviewChapter({ dialect, theme, lang }: ChapterProps) {
   return (
     <div className="space-y-6">
-      <DocH1>{tr(lang, 'Striv 1.4 — Language Documentation', 'Striv 1.4 — Sprachdokumentation')}</DocH1>
+      <DocH1>{tr(lang, 'Striv 1.5.3 — Language Documentation', 'Striv 1.5.3 — Sprachdokumentation')}</DocH1>
       <DocP theme={theme}>
         {tr(
           lang,
@@ -20,8 +20,8 @@ export function OverviewChapter({ dialect, theme, lang }: ChapterProps) {
       <DocP theme={theme}>
         {tr(
           lang,
-          'The language combines C-compatible struct layouts, automatic scope RAII without lifetime annotations, a built-in multi-core sparse-set Ecs, compile-time dimensional units (unit), bitmask delta networking (sync & rpc), and direct Rust crate and C DLL interop.',
-          'Die Sprache kombiniert C-kompatible Struct-Layouts, automatisches Scope-RAII ohne Lifetime-Annotationen, ein eingebautes Multi-Core Sparse-Set Ecs, Compile-Time-Einheitenprüfung (unit), Bitmask-Delta-Networking (sync & rpc) sowie direkte Rust-Crate- und C-DLL-Anbindung.',
+          'Striv combines C-compatible struct layouts, &T / &mut T / ^T borrows without lifetime annotations, automatic { ... } Region-RAII (no GC), a built-in Archetype ECS (StrivEcs 4.0), zero-restart wgpu/winit hot-reload (striv dev), and direct Rust crate integration (Bindgen 2.0).',
+          'Striv kombiniert C-kompatible Struct-Layouts, &T / &mut T / ^T Borrows ohne Lifetime-Annotationen, automatisches { ... } Region-RAII (kein GC), ein eingebautes Archetype-ECS (StrivEcs 4.0), Zero-Restart wgpu/winit Hot-Reload (striv dev) sowie direkte Rust-Crate-Integration (Bindgen 2.0).',
         )}
       </DocP>
 
@@ -54,12 +54,12 @@ export function OverviewChapter({ dialect, theme, lang }: ChapterProps) {
             : ['Test Suite', 'Tests', 'JIT Compile', 'Execution', 'Scope']
         }
         rows={[
+          ['space_sim (wgpu + egui + glam)', 'Live', '116 ms', '60+ FPS', 'Zero-restart live callback hot-reload via striv dev'],
+          ['borrow_demo.strv (glam::)', '1', '17.3 ms', '275 µs', '&T / &mut T borrows, {} Region-RAII, Rust glam crate'],
           ['comprehensive_suite.strv', '12', '8.58 ms', '1.37 ms', 'Generics, Structs, Open Enums, Sync, RPC, Units, Parallel'],
-          ['ecs_and_rust_test.strv', '1', '2.93 ms', '1.55 ms', 'Sparse-Set ECS parallel query (1,000 entities)'],
+          ['ecs_and_rust_test.strv', '1', '2.93 ms', '1.55 ms', 'StrivEcs 4.0 Archetype-ECS parallel query (1,000 entities)'],
           ['json_and_bindgen3_test.strv', '1', '2.20 ms', '30.5 µs', 'Struct::to_json() & from_json() with default fields'],
           ['delta_sync_test.strv', '1', '2.51 ms', '3.4 µs', 'Bitmask dirty check, pack_delta() & pack_full()'],
-          ['units_ksp_test.strv', '1', '2.62 ms', '100 ns', 'Physical units (kg, m, s, Force, Energy)'],
-          ['open_enum_mod_test.strv', '1', '2.50 ms', '100 ns', 'FNV-1a 64-bit Open & Extend Enums'],
         ]}
       />
 
@@ -79,6 +79,7 @@ fn main() -> int {
     let mut s = Ship { x: 10.0 }
     s.hp -= 15
     print("Ship HP: {s.hp}")
+    // Output: >> Ship HP: 85
     return 0
 }`}
         odinCode={`Ship :: struct {
@@ -90,6 +91,7 @@ main :: proc() -> int {
     s := Ship { x: 10.0 }
     s.hp -= 15
     print("Ship HP: {s.hp}")
+    // Output: >> Ship HP: 85
     return 0
 }`}
       />

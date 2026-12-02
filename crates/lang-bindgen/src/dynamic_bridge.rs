@@ -17,7 +17,8 @@ pub fn emit_dynamic_bridge_crate(
          #![allow(non_camel_case_types, non_snake_case, unused_mut, dead_code, unused_imports, unused_variables)]\n\
          use slotmap::{Key as SlotKey, KeyData, SlotMap, new_key_type};\n\
          use std::cell::RefCell;\n\
-         use std::sync::OnceLock;\n\n\
+         use std::sync::OnceLock;\n\
+         use std::sync::atomic::{AtomicUsize, Ordering};\n\n\
          #[repr(C)]\n\
          pub struct StrivHostApi {\n\
              pub str_ptr: extern \"C\" fn(i64) -> *const u8,\n\
@@ -649,7 +650,21 @@ pub fn emit_dynamic_bridge_crate(
 
         // Winit ApplicationHandler runner
         out.push_str(
-            "fn map_winit_key_code(code: winit::keyboard::KeyCode) -> i64 {\n\
+            "static HOT_KEY_CB: AtomicUsize = AtomicUsize::new(0);\n\
+             static HOT_BTN_CB: AtomicUsize = AtomicUsize::new(0);\n\
+             static HOT_MOVE_CB: AtomicUsize = AtomicUsize::new(0);\n\
+             static HOT_SCROLL_CB: AtomicUsize = AtomicUsize::new(0);\n\
+             static HOT_REDRAW_CB: AtomicUsize = AtomicUsize::new(0);\n\
+             #[unsafe(no_mangle)]\n\
+             pub extern \"C\" fn striv_hot_swap_winit_callbacks(key_cb: usize, btn_cb: usize, move_cb: usize, scroll_cb: usize, redraw_cb: usize) -> i64 {\n\
+                 if key_cb != 0 { HOT_KEY_CB.store(key_cb, Ordering::Relaxed); }\n\
+                 if btn_cb != 0 { HOT_BTN_CB.store(btn_cb, Ordering::Relaxed); }\n\
+                 if move_cb != 0 { HOT_MOVE_CB.store(move_cb, Ordering::Relaxed); }\n\
+                 if scroll_cb != 0 { HOT_SCROLL_CB.store(scroll_cb, Ordering::Relaxed); }\n\
+                 if redraw_cb != 0 { HOT_REDRAW_CB.store(redraw_cb, Ordering::Relaxed); }\n\
+                 1\n\
+             }\n\
+             fn map_winit_key_code(code: winit::keyboard::KeyCode) -> i64 {\n\
                  use winit::keyboard::KeyCode;\n\
                  match code {\n\
                      KeyCode::KeyW => 87, KeyCode::KeyA => 65, KeyCode::KeyS => 83, KeyCode::KeyD => 68,\n\
@@ -759,29 +774,36 @@ pub fn emit_dynamic_bridge_crate(
                              }\n\
                          }\n\
                          WindowEvent::MouseInput { state, button: MouseButton::Left, .. } => {\n\
-                             (self.on_mouse_btn)(0, if state == ElementState::Pressed { 1 } else { 0 });\n\
+                             let f: extern \"C\" fn(i64, i64) -> i64 = unsafe { std::mem::transmute(HOT_BTN_CB.load(Ordering::Relaxed)) };\n\
+                             f(0, if state == ElementState::Pressed { 1 } else { 0 });\n\
                          }\n\
                          WindowEvent::CursorMoved { position, .. } => {\n\
-                             (self.on_mouse_move)(position.x, position.y);\n\
+                             let f: extern \"C\" fn(f64, f64) -> i64 = unsafe { std::mem::transmute(HOT_MOVE_CB.load(Ordering::Relaxed)) };\n\
+                             f(position.x, position.y);\n\
                          }\n\
                          WindowEvent::MouseWheel { delta, .. } => {\n\
                              let s = match delta {\n\
                                  MouseScrollDelta::LineDelta(_, y) => y as f64,\n\
                                  MouseScrollDelta::PixelDelta(p) => p.y / 50.0,\n\
                              };\n\
-                             (self.on_scroll)(s);\n\
+                             let f: extern \"C\" fn(f64) -> i64 = unsafe { std::mem::transmute(HOT_SCROLL_CB.load(Ordering::Relaxed)) };\n\
+                             f(s);\n\
                          }\n\
                          WindowEvent::KeyboardInput { event: kev, .. } => {\n\
                              if let PhysicalKey::Code(c) = kev.physical_key {\n\
                                  let kc = map_winit_key_code(c);\n\
                                  if kc != 0 && kc != 290 {\n\
                                      let pressed = if kev.state == ElementState::Pressed && !kev.repeat { 1 } else if kev.state == ElementState::Released { 0 } else { -1 };\n\
-                                     if pressed != -1 { (self.on_key)(kc, pressed); }\n\
+                                     if pressed != -1 {\n\
+                                         let f: extern \"C\" fn(i64, i64) -> i64 = unsafe { std::mem::transmute(HOT_KEY_CB.load(Ordering::Relaxed)) };\n\
+                                         f(kc, pressed);\n\
+                                     }\n\
                                  }\n\
                              }\n\
                          }\n\
                          WindowEvent::RedrawRequested => {\n\
-                             (self.on_redraw)(self.ctx_h);\n\
+                             let f: extern \"C\" fn(i64) -> i64 = unsafe { std::mem::transmute(HOT_REDRAW_CB.load(Ordering::Relaxed)) };\n\
+                             f(self.ctx_h);\n\
                              DYN_CTXS.with(|c| {\n\
                                  let cmap = c.borrow();\n\
                                  if let Some(wctx) = cmap.get(DynDevKey::from(KeyData::from_ffi(self.ctx_h as u64))) {\n\
@@ -801,6 +823,11 @@ pub fn emit_dynamic_bridge_crate(
              thread_local! { static ACTIVE_EGUI_H: RefCell<i64> = const { RefCell::new(0) }; }\n\
              #[unsafe(no_mangle)]\n\
              pub extern \"C\" fn striv_dyn_winit_run(title_h: i64, w: i64, h: i64, egui_h: i64, on_init: i64, on_key: i64, on_mouse_btn: i64, on_mouse_move: i64, on_scroll: i64, on_redraw: i64) -> i64 {\n\
+                 HOT_KEY_CB.store(on_key as usize, Ordering::Relaxed);\n\
+                 HOT_BTN_CB.store(on_mouse_btn as usize, Ordering::Relaxed);\n\
+                 HOT_MOVE_CB.store(on_mouse_move as usize, Ordering::Relaxed);\n\
+                 HOT_SCROLL_CB.store(on_scroll as usize, Ordering::Relaxed);\n\
+                 HOT_REDRAW_CB.store(on_redraw as usize, Ordering::Relaxed);\n\
                  let title = read_str(title_h);\n\
                  let el = winit::event_loop::EventLoop::new().unwrap();\n\
                  el.set_control_flow(winit::event_loop::ControlFlow::Poll);\n\
