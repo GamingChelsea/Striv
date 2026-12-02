@@ -191,10 +191,26 @@ print("bytes={buf.len()}")
           <p className={`text-sm leading-relaxed ${muted}`}>
             {tr(
               lang,
-              'Add crates to striv.toml. striv run / striv dev generate .striv-host/striv_host_bridge.dll and striv_bridge_meta.json automatically. Both lowercase (glam::...) and PascalCase (Glam::...) namespaces work in JIT and LSP.',
-              'Crates in striv.toml eintragen. striv run / striv dev erzeugen .striv-host/striv_host_bridge.dll und striv_bridge_meta.json automatisch. Sowohl Klein- (glam::...) als auch Großschreibung (Glam::...) funktionieren in JIT und LSP.',
+              'You can add any Rust crate from crates.io to striv.toml under [dependencies]. striv sync / striv run automatically scans its pub fn and pub struct items into .striv-host/striv_host_bridge.dll and striv_bridge_meta.json (both glam::... and Glam::... work in JIT and LSP).',
+              'Du kannst jede beliebige Rust-Crate von crates.io in striv.toml unter [dependencies] eintragen. striv sync / striv run scannt ihre pub fn- und pub struct-Einträge automatisch in .striv-host/striv_host_bridge.dll und striv_bridge_meta.json (sowohl glam::... als auch Glam::... funktionieren in JIT und LSP).',
             )}
           </p>
+          <p className={`text-sm leading-relaxed ${muted}`}>
+            {tr(
+              lang,
+              'Note: Generic crates work directly for C-compatible/primitive signatures. For complex lifetime/generic crates (wgpu, winit, egui, glam), Bindgen 2.0 additionally ships curated high-level wrappers:',
+              'Hinweis: Beliebige Crates funktionieren direkt für C-kompatible/primitive Signaturen. Für komplexe Lifetime-/Generic-Crates (wgpu, winit, egui, glam) bringt Bindgen 2.0 zusätzlich kuratierte High-Level-Wrapper mit:',
+            )}
+          </p>
+          <CodeBlock
+            dialect={dialect}
+            theme={theme}
+            filename="striv.toml"
+            code={`[dependencies]
+rand = "0.8"          # beliebige crates.io Crate
+glam = "0.34.3"       # + kuratierter High-Level-Wrapper
+wgpu = "30.0.2"       # + kuratierter High-Level-Wrapper`}
+          />
           <div className={tblWrap}>
             <table className="w-full text-left text-sm">
               <thead className={tblHead}>

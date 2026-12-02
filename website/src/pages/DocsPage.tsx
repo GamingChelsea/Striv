@@ -290,15 +290,52 @@ print("ok={ok}, bytes={vp.len()}")
 
         <section id="hotreload" className="space-y-4">
           <h2 className="text-2xl font-bold tracking-tight">
-            {tr(lang, '5. Zero-Restart Live Hot-Reload', '5. Zero-Restart Live Hot-Reload')}
+            {tr(lang, '7. Getting Started & Zero-Restart Hot-Reload', '7. Getting Started & Zero-Restart Hot-Reload')}
           </h2>
           <p className={`text-sm leading-relaxed ${muted}`}>
             {tr(
               lang,
-              'Run striv dev src/main.strv. Whenever you save any .strv file, Striv re-JITs and atomically swaps live wgpu/winit callbacks (~116 ms) while keeping the window, GPU context, and ECS world open.',
-              'Starte striv dev src/main.strv. Beim Speichern einer .strv-Datei kompiliert Striv neu und tauscht laufende wgpu/winit-Callbacks atomar aus (~116 ms) — Fenster, GPU-Context und ECS bleiben offen.',
+              '1) Create a project with striv new my_app. 2) Add crates to striv.toml. 3) Run striv dev src/main.strv. Keep your Ecs handle in tweak g_ecs = 0 and initialize GPU/UI resources once in on_winit_init. Whenever you save any .strv file, Striv re-JITs and atomically swaps on_winit_key, on_winit_mouse_btn, on_winit_mouse_move, on_winit_scroll, and on_winit_redraw (~116 ms) without closing the window.',
+              '1) Projekt mit striv new my_app anlegen. 2) Crates in striv.toml eintragen. 3) striv dev src/main.strv starten. Halte deinen Ecs-Handle in tweak g_ecs = 0 und lege GPU-/UI-Ressourcen einmalig in on_winit_init an. Bei jedem Speichern einer .strv-Datei kompiliert Striv neu und tauscht on_winit_key, on_winit_mouse_btn, on_winit_mouse_move, on_winit_scroll und on_winit_redraw atomar aus (~116 ms), ohne das Fenster zu schließen.',
             )}
           </p>
+          <CodeBlock
+            dialect={dialect}
+            theme={theme}
+            filename="hot_reload_app.strv"
+            code={`tweak g_ecs = 0
+
+fn on_winit_init(ctx: int) -> int {
+    // Runs once when the window opens
+    return 0
+}
+
+fn on_winit_redraw(ctx: int) -> int {
+    // Hot-swapped live on every Ctrl+S in striv dev!
+    return 0
+}
+
+fn main() {
+    g_ecs = Ecs::new()
+    WinitApp::run("My App", 1280, 720, 0, on_winit_init, on_winit_key, on_winit_mouse_btn, on_winit_mouse_move, on_winit_scroll, on_winit_redraw)
+}`}
+            odinCode={`tweak g_ecs = 0
+
+on_winit_init :: proc(ctx: int) -> int {
+    // Läuft einmalig beim Fensterstart
+    return 0
+}
+
+on_winit_redraw :: proc(ctx: int) -> int {
+    // Wird bei jedem Ctrl+S in striv dev live ausgetauscht!
+    return 0
+}
+
+main :: proc() {
+    g_ecs = Ecs::new()
+    WinitApp::run("My App", 1280, 720, 0, on_winit_init, on_winit_key, on_winit_mouse_btn, on_winit_mouse_move, on_winit_scroll, on_winit_redraw)
+}`}
+          />
         </section>
       </div>
     </div>
