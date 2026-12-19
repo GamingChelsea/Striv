@@ -31,7 +31,7 @@ pub fn sync_project_dynamic(
 
     // Hash dependencies + bindgen version
     let mut hash: u64 = 0xcbf29ce484222325;
-    for b in content.as_bytes().iter().chain(b"striv-bindgen-2.0-v9") {
+    for b in content.as_bytes().iter().chain(b"striv-bindgen-2.0-v10") {
         hash ^= *b as u64;
         hash = hash.wrapping_mul(0x100000001b3);
     }
@@ -186,4 +186,125 @@ pub fn generate_rust_bridge(rust_source: &str) -> (String, Vec<ExportedFn>) {
 #[allow(dead_code)]
 fn is_i64(ty: &Type) -> bool {
     matches!(ty, Type::Path(p) if p.path.is_ident("i64"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn make_temp_crate(lib_rs: &str) -> std::path::PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("striv_bindgen_test_{}", nanos));
+        let src = dir.join("src");
+        fs::create_dir_all(&src).unwrap();
+        let path = src.join("lib.rs");
+        fs::write(&path, lib_rs).unwrap();
+        dir
+    }
+
+    #[test]
+    fn scan_and_codegen_filters_and_types() {
+        let src = r#"
+            pub mod inner {
+                pub struct Widget;
+                impl Widget {
+                    pub fn new(name: String) -> Self { Widget }
+                    pub fn label(&self) -> String { String::new() }
+                    pub fn maybe_count(&self) -> Option<i64> { Some(1) }
+                    pub fn maybe_name(&self) -> Option<String> { None }
+                    pub fn checked_add(&self, x: i64) -> Result<i64, String> { Ok(x) }
+                    pub fn checked_ok(&self) -> Result<bool, String> { Ok(true) }
+                    pub fn checked_msg(&self) -> Result<String, String> { Ok(String::new()) }
+                    pub unsafe fn danger(&self) -> i64 { 0 }
+                    pub fn generic_m<T>(&self, _x: T) {}
+                }
+                pub fn glob_fn() -> i64 { 42 }
+            }
+            pub use inner::*;
+
+            mod priv_mod {
+                pub struct Hidden;
+                pub fn secret() -> i64 { 0 }
+            }
+
+            #[cfg(feature = "extra")]
+            pub fn gated_fn() -> i64 { 1 }
+
+            #[doc(hidden)]
+            pub fn doc_hidden_fn() -> i64 { 2 }
+
+            pub struct LifetimeBox<'a>(&'a str);
+            pub struct GenericBox<T>(T);
+
+            pub fn root_str(s: String) -> String { s }
+            pub fn root_opt_f() -> Option<f64> { Some(1.5) }
+            pub fn root_res_f() -> Result<f64, String> { Ok(2.5) }
+        "#;
+
+        let dir = make_temp_crate(src);
+        let api = scanner::scan_crate_api("demo", &dir.join("src").join("lib.rs"));
+        let _ = fs::remove_dir_all(&dir);
+
+        assert!(api.structs.contains(&"Widget".to_string()));
+        assert!(!api.structs.contains(&"Hidden".to_string()));
+        assert!(!api.structs.contains(&"LifetimeBox".to_string()));
+        assert!(!api.structs.contains(&"GenericBox".to_string()));
+
+        let method_names: Vec<String> = api
+            .methods
+            .iter()
+            .map(|m| match &m.struct_name {
+                Some(s) => format!("{}::{}", s, m.name),
+                None => m.name.clone(),
+            })
+            .collect();
+
+        for expected in [
+            "Widget::new",
+            "Widget::label",
+            "Widget::maybe_count",
+            "Widget::maybe_name",
+            "Widget::checked_add",
+            "Widget::checked_ok",
+            "Widget::checked_msg",
+            "glob_fn",
+            "root_str",
+            "root_opt_f",
+            "root_res_f",
+        ] {
+            assert!(
+                method_names.contains(&expected.to_string()),
+                "missing expected method: {} (got {:?})",
+                expected,
+                method_names
+            );
+        }
+
+        for forbidden in [
+            "Widget::danger",
+            "Widget::generic_m",
+            "secret",
+            "gated_fn",
+            "doc_hidden_fn",
+        ] {
+            assert!(
+                !method_names.contains(&forbidden.to_string()),
+                "should have filtered out: {}",
+                forbidden
+            );
+        }
+
+        let (code, meta, _summary) =
+            dynamic_bridge::emit_dynamic_bridge_crate(&[api], &["demo".to_string()]);
+        assert!(code.contains("alloc_str("));
+        assert!(code.contains("read_str(a0)"));
+        assert!(meta.contains("->s"));
+        assert!(!code.contains("HOT_KEY_CB"));
+        assert!(!code.contains("striv_hot_swap_winit_callbacks"));
+    }
 }

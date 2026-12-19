@@ -9,6 +9,7 @@ use syn::{
 #[derive(Debug, Clone)]
 pub struct EnumInfo {
     pub name: String,
+    pub pub_path: String,
     pub variants: Vec<String>,
     pub file: String,
     pub line: u32,
@@ -20,6 +21,7 @@ pub enum ArgKind {
     Bool,                    // bool
     Float(String),           // f32, f64
     StrRef,                  // &str
+    OwnedStr,                // String
     U32Slice,                // &[u32]
     U8Slice,                 // &[u8]
     IntoStr,                 // impl Into<String> / AsRef<str>
@@ -27,7 +29,7 @@ pub enum ArgKind {
     MutFloat(String),        // &mut f32 / &mut f64
     MutInt(String),          // &mut i32 / &mut i64 / &mut bool
     Enum(String),            // unit enum in same crate
-    Handle(String),          // struct in same crate (by value or &T / &mut T)
+    Handle(String),          // struct in same crate (by value)
     HandleRef(String, bool), // (&T, is_mut)
 }
 
@@ -37,7 +39,16 @@ pub enum RetKind {
     Int,
     Bool,
     Float,
+    Str,
+    OptionInt,
+    OptionFloat,
+    OptionStr,
+    OptionHandle(String),
     Handle(String),
+    ResultInt,
+    ResultFloat,
+    ResultBool,
+    ResultStr,
     ResultHandle(String),
     ResultUnit,
 }
@@ -45,6 +56,7 @@ pub enum RetKind {
 #[derive(Debug, Clone)]
 pub struct MethodInfo {
     pub struct_name: Option<String>, // None for free functions
+    pub pub_path: String,
     pub name: String,
     pub receiver: Option<bool>, // None = assoc/free, Some(false) = &self, Some(true) = &mut self
     pub is_async: bool,
@@ -62,6 +74,7 @@ pub struct CrateApi {
     pub crate_name: String,
     pub enums: Vec<EnumInfo>,
     pub structs: Vec<String>,
+    pub struct_paths: std::collections::HashMap<String, String>,
     pub methods: Vec<MethodInfo>,
 }
 
@@ -266,6 +279,9 @@ fn is_disabled_cfg(attrs: &[syn::Attribute]) -> bool {
                 .require_list()
                 .map(|l| l.tokens.to_string())
                 .unwrap_or_default();
+            if s.contains("feature") {
+                return true;
+            }
             if s.contains("not") && s.contains("windows") {
                 return true;
             }
@@ -294,24 +310,90 @@ fn is_disabled_cfg(attrs: &[syn::Attribute]) -> bool {
     false
 }
 
-fn collect_use_names(tree: &syn::UseTree, out: &mut Vec<String>) {
+fn is_doc_hidden(attrs: &[syn::Attribute]) -> bool {
+    attrs.iter().any(|attr| {
+        if attr.path().is_ident("doc") {
+            attr.meta
+                .require_list()
+                .map(|l| l.tokens.to_string().contains("hidden"))
+                .unwrap_or(false)
+        } else {
+            false
+        }
+    })
+}
+
+fn has_type_or_const_generics(generics: &syn::Generics) -> bool {
+    generics
+        .params
+        .iter()
+        .any(|p| matches!(p, syn::GenericParam::Type(_) | syn::GenericParam::Const(_)))
+}
+
+fn collect_use_exports(
+    tree: &syn::UseTree,
+    prefix: &mut Vec<String>,
+    out_named: &mut std::collections::HashMap<String, String>,
+    out_globs: &mut Vec<String>,
+    mod_path: &str,
+) {
     match tree {
-        syn::UseTree::Name(n) => out.push(n.ident.to_string()),
-        syn::UseTree::Rename(r) => out.push(r.rename.to_string()),
-        syn::UseTree::Path(p) => collect_use_names(&p.tree, out),
+        syn::UseTree::Name(n) => {
+            let name = n.ident.to_string();
+            let full = if mod_path.is_empty() {
+                name.clone()
+            } else {
+                format!("{}::{}", mod_path, name)
+            };
+            out_named.entry(name).or_insert(full);
+        }
+        syn::UseTree::Rename(r) => {
+            let name = r.rename.to_string();
+            let full = if mod_path.is_empty() {
+                name.clone()
+            } else {
+                format!("{}::{}", mod_path, name)
+            };
+            out_named.entry(name).or_insert(full);
+        }
+        syn::UseTree::Path(p) => {
+            prefix.push(p.ident.to_string());
+            collect_use_exports(&p.tree, prefix, out_named, out_globs, mod_path);
+            prefix.pop();
+        }
         syn::UseTree::Group(g) => {
             for t in &g.items {
-                collect_use_names(t, out);
+                collect_use_exports(t, prefix, out_named, out_globs, mod_path);
             }
         }
-        syn::UseTree::Glob(_) => {}
+        syn::UseTree::Glob(_) => {
+            let glob_mod = prefix
+                .iter()
+                .filter(|s| s.as_str() != "self" && s.as_str() != "crate")
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("::");
+            if !glob_mod.is_empty() {
+                out_globs.push(glob_mod);
+            }
+        }
     }
+}
+
+struct ScannedItem {
+    file_path: PathBuf,
+    mod_path: String,
+    is_pub_mod: bool,
+    item: Item,
 }
 
 fn collect_all_items(
     file_path: &Path,
-    items: &mut Vec<(PathBuf, Item)>,
-    root_exports: &mut Vec<String>,
+    mod_path: &str,
+    is_pub_mod: bool,
+    items: &mut Vec<ScannedItem>,
+    root_exports: &mut std::collections::HashMap<String, String>,
+    root_globs: &mut Vec<String>,
     is_root: bool,
     depth: usize,
 ) {
@@ -326,28 +408,49 @@ fn collect_all_items(
     };
     let dir = file_path.parent().unwrap_or(Path::new("."));
     let stem = file_path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-    let mut sub_paths = Vec::new();
+    let mut sub_mods = Vec::new();
     for item in parsed.items {
         if is_root {
             match &item {
-                Item::Use(u) if matches!(u.vis, Visibility::Public(_)) => {
-                    collect_use_names(&u.tree, root_exports);
+                Item::Use(u)
+                    if matches!(u.vis, Visibility::Public(_))
+                        && !is_disabled_cfg(&u.attrs)
+                        && !is_doc_hidden(&u.attrs) =>
+                {
+                    let mut prefix = Vec::new();
+                    collect_use_exports(&u.tree, &mut prefix, root_exports, root_globs, "");
                 }
-                Item::Struct(s) if matches!(s.vis, Visibility::Public(_)) => {
-                    root_exports.push(s.ident.to_string());
+                Item::Struct(s)
+                    if matches!(s.vis, Visibility::Public(_))
+                        && !is_disabled_cfg(&s.attrs)
+                        && !is_doc_hidden(&s.attrs) =>
+                {
+                    let name = s.ident.to_string();
+                    root_exports.entry(name.clone()).or_insert(name);
                 }
-                Item::Enum(e) if matches!(e.vis, Visibility::Public(_)) => {
-                    root_exports.push(e.ident.to_string());
+                Item::Enum(e)
+                    if matches!(e.vis, Visibility::Public(_))
+                        && !is_disabled_cfg(&e.attrs)
+                        && !is_doc_hidden(&e.attrs) =>
+                {
+                    let name = e.ident.to_string();
+                    root_exports.entry(name.clone()).or_insert(name);
                 }
                 _ => {}
             }
         }
         if let Item::Mod(ref m) = item {
-            if is_disabled_cfg(&m.attrs) {
+            if is_disabled_cfg(&m.attrs) || is_doc_hidden(&m.attrs) {
                 continue;
             }
+            let child_pub = is_pub_mod && matches!(m.vis, Visibility::Public(_));
+            let mod_name = m.ident.to_string();
+            let child_mod_path = if mod_path.is_empty() {
+                mod_name.clone()
+            } else {
+                format!("{}::{}", mod_path, mod_name)
+            };
             if m.content.is_none() {
-                let mod_name = m.ident.to_string();
                 let sub_dir = if stem == "lib" || stem == "mod" {
                     dir.to_path_buf()
                 } else {
@@ -356,52 +459,110 @@ fn collect_all_items(
                 let cand1 = sub_dir.join(format!("{}.rs", mod_name));
                 let cand2 = sub_dir.join(&mod_name).join("mod.rs");
                 if cand1.exists() {
-                    sub_paths.push(cand1);
+                    sub_mods.push((cand1, child_mod_path, child_pub));
                 } else if cand2.exists() {
-                    sub_paths.push(cand2);
+                    sub_mods.push((cand2, child_mod_path, child_pub));
                 }
             } else if let Some((_, ref inner)) = m.content {
                 for sub in inner {
-                    items.push((file_path.to_path_buf(), sub.clone()));
+                    items.push(ScannedItem {
+                        file_path: file_path.to_path_buf(),
+                        mod_path: child_mod_path.clone(),
+                        is_pub_mod: child_pub,
+                        item: sub.clone(),
+                    });
                 }
             }
         }
-        items.push((file_path.to_path_buf(), item));
+        items.push(ScannedItem {
+            file_path: file_path.to_path_buf(),
+            mod_path: mod_path.to_string(),
+            is_pub_mod,
+            item,
+        });
     }
-    for sub_path in sub_paths {
-        collect_all_items(&sub_path, items, root_exports, false, depth + 1);
+    for (sub_path, child_mod_path, child_pub) in sub_mods {
+        collect_all_items(
+            &sub_path,
+            &child_mod_path,
+            child_pub,
+            items,
+            root_exports,
+            root_globs,
+            false,
+            depth + 1,
+        );
     }
+}
+
+fn resolve_pub_path(
+    name: &str,
+    mod_path: &str,
+    is_pub_mod: bool,
+    root_exports: &std::collections::HashMap<String, String>,
+    root_globs: &[String],
+) -> Option<String> {
+    if let Some(p) = root_exports.get(name) {
+        return Some(p.clone());
+    }
+    if !mod_path.is_empty() && root_globs.iter().any(|g| g == mod_path) {
+        return Some(name.to_string());
+    }
+    if is_pub_mod {
+        if mod_path.is_empty() {
+            return Some(name.to_string());
+        }
+        return Some(format!("{}::{}", mod_path, name));
+    }
+    None
 }
 
 pub fn scan_crate_api(crate_name: &str, lib_rs: &Path) -> CrateApi {
     let mut all_items = Vec::new();
-    let mut root_exports = Vec::new();
-    collect_all_items(lib_rs, &mut all_items, &mut root_exports, true, 0);
+    let mut root_exports = std::collections::HashMap::new();
+    let mut root_globs = Vec::new();
+    collect_all_items(
+        lib_rs,
+        "",
+        true,
+        &mut all_items,
+        &mut root_exports,
+        &mut root_globs,
+        true,
+        0,
+    );
 
     let mut enums = Vec::new();
     let mut structs = Vec::new();
+    let mut struct_paths = std::collections::HashMap::<String, String>::new();
     let mut struct_files = std::collections::HashMap::<String, PathBuf>::new();
     let mut default_structs = Vec::new();
 
-    // Pass 1: collect public unit-only enums and public structs reachable at crate root
-    for (file_path, item) in &all_items {
-        match item {
+    // Pass 1: collect public unit-only enums and public structs reachable via a valid public path
+    for si in &all_items {
+        match &si.item {
             Item::Enum(e)
                 if matches!(e.vis, Visibility::Public(_))
                     && !is_disabled_cfg(&e.attrs)
-                    && root_exports.contains(&e.ident.to_string()) =>
+                    && !is_doc_hidden(&e.attrs) =>
             {
                 let name = e.ident.to_string();
+                let Some(pub_path) =
+                    resolve_pub_path(&name, &si.mod_path, si.is_pub_mod, &root_exports, &root_globs)
+                else {
+                    continue;
+                };
                 let all_unit = e.variants.iter().all(|v| matches!(v.fields, Fields::Unit));
                 if all_unit
                     && !e.variants.is_empty()
                     && !enums.iter().any(|x: &EnumInfo| x.name == name)
                 {
-                    let line = find_line_in_file(file_path, &format!("enum {}", name));
+                    let line = find_line_in_file(&si.file_path, &format!("enum {}", name));
                     enums.push(EnumInfo {
                         name,
+                        pub_path,
                         variants: e.variants.iter().map(|v| v.ident.to_string()).collect(),
-                        file: file_path.to_string_lossy().to_string(),
+                        file: si.file_path.to_string_lossy().to_string(),
                         line,
                     });
                 }
@@ -409,13 +570,23 @@ pub fn scan_crate_api(crate_name: &str, lib_rs: &Path) -> CrateApi {
             Item::Struct(s)
                 if matches!(s.vis, Visibility::Public(_))
                     && !is_disabled_cfg(&s.attrs)
-                    && s.generics.params.is_empty()
-                    && root_exports.contains(&s.ident.to_string()) =>
+                    && !is_doc_hidden(&s.attrs)
+                    && s.generics.params.is_empty() =>
             {
                 let s_name = s.ident.to_string();
+                let Some(pub_path) = resolve_pub_path(
+                    &s_name,
+                    &si.mod_path,
+                    si.is_pub_mod,
+                    &root_exports,
+                    &root_globs,
+                ) else {
+                    continue;
+                };
                 if !structs.contains(&s_name) {
                     structs.push(s_name.clone());
-                    struct_files.insert(s_name.clone(), file_path.clone());
+                    struct_paths.insert(s_name.clone(), pub_path);
+                    struct_files.insert(s_name.clone(), si.file_path.clone());
                     let has_default = s.attrs.iter().any(|a| {
                         a.path().is_ident("derive")
                             && a.meta
@@ -440,8 +611,13 @@ pub fn scan_crate_api(crate_name: &str, lib_rs: &Path) -> CrateApi {
             .get(s_name)
             .map(|p| p.to_string_lossy().to_string())
             .unwrap_or_default();
+        let pub_path = struct_paths
+            .get(s_name)
+            .cloned()
+            .unwrap_or_else(|| s_name.clone());
         methods.push(MethodInfo {
             struct_name: Some(s_name.clone()),
+            pub_path,
             name: "default".to_string(),
             receiver: None,
             is_async: false,
@@ -455,19 +631,27 @@ pub fn scan_crate_api(crate_name: &str, lib_rs: &Path) -> CrateApi {
         });
     }
 
-    // Pass 2: collect public methods on structs (only in the struct's defining file or crate root)
-    for (file_path, item) in &all_items {
-        match item {
-            Item::Impl(imp) if imp.generics.params.is_empty() && !is_disabled_cfg(&imp.attrs) => {
+    // Pass 2: collect public methods on structs and public free functions
+    for si in &all_items {
+        match &si.item {
+            Item::Impl(imp)
+                if imp.generics.params.is_empty()
+                    && !is_disabled_cfg(&imp.attrs)
+                    && !is_doc_hidden(&imp.attrs) =>
+            {
                 let Some(struct_name) = type_ident(&imp.self_ty) else {
                     continue;
                 };
                 if !structs.contains(&struct_name) {
                     continue;
                 }
-                if struct_files.get(&struct_name) != Some(file_path) {
+                if struct_files.get(&struct_name) != Some(&si.file_path) {
                     continue;
                 }
+                let s_pub_path = struct_paths
+                    .get(&struct_name)
+                    .cloned()
+                    .unwrap_or_else(|| struct_name.clone());
                 if let Some((_, trait_path, _)) = &imp.trait_ {
                     if trait_path
                         .segments
@@ -480,16 +664,17 @@ pub fn scan_crate_api(crate_name: &str, lib_rs: &Path) -> CrateApi {
                     {
                         methods.push(MethodInfo {
                             struct_name: Some(struct_name.clone()),
+                            pub_path: s_pub_path,
                             name: "default".to_string(),
                             receiver: None,
-            is_async: false,
+                            is_async: false,
                             args: Vec::new(),
                             arg_metas: Vec::new(),
                             ret: RetKind::Handle(struct_name.clone()),
                             ret_str: struct_name.clone(),
                             doc: format!("Returns the default `{}`.", struct_name),
-                            file: file_path.to_string_lossy().to_string(),
-                            line: find_line_in_file(file_path, "fn default("),
+                            file: si.file_path.to_string_lossy().to_string(),
+                            line: find_line_in_file(&si.file_path, "fn default("),
                         });
                     }
                     continue;
@@ -497,17 +682,20 @@ pub fn scan_crate_api(crate_name: &str, lib_rs: &Path) -> CrateApi {
                 for impl_item in &imp.items {
                     if let ImplItem::Fn(m) = impl_item {
                         if !matches!(m.vis, Visibility::Public(_))
-                            || !m.sig.generics.params.is_empty()
+                            || m.sig.unsafety.is_some()
+                            || has_type_or_const_generics(&m.sig.generics)
                             || is_disabled_cfg(&m.attrs)
+                            || is_doc_hidden(&m.attrs)
                         {
                             continue;
                         }
                         if let Some(mut info) =
-                            parse_sig(Some(&struct_name), &m.sig, &enum_names, &structs)
+                            parse_sig(Some(&struct_name), &s_pub_path, &m.sig, &enum_names, &structs)
                         {
                             info.doc = extract_docs(&m.attrs);
-                            info.file = file_path.to_string_lossy().to_string();
-                            info.line = find_line_in_file(file_path, &format!("fn {}(", info.name));
+                            info.file = si.file_path.to_string_lossy().to_string();
+                            info.line =
+                                find_line_in_file(&si.file_path, &format!("fn {}(", info.name));
                             if !methods
                                 .iter()
                                 .any(|x| x.struct_name == info.struct_name && x.name == info.name)
@@ -520,13 +708,27 @@ pub fn scan_crate_api(crate_name: &str, lib_rs: &Path) -> CrateApi {
             }
             Item::Fn(f)
                 if matches!(f.vis, Visibility::Public(_))
-                    && f.sig.generics.params.is_empty()
-                    && !is_disabled_cfg(&f.attrs) =>
+                    && f.sig.unsafety.is_some() == false
+                    && !has_type_or_const_generics(&f.sig.generics)
+                    && !is_disabled_cfg(&f.attrs)
+                    && !is_doc_hidden(&f.attrs) =>
             {
-                if let Some(mut info) = parse_sig(None, &f.sig, &enum_names, &structs) {
+                let f_name = f.sig.ident.to_string();
+                let Some(f_pub_path) = resolve_pub_path(
+                    &f_name,
+                    &si.mod_path,
+                    si.is_pub_mod,
+                    &root_exports,
+                    &root_globs,
+                ) else {
+                    continue;
+                };
+                if let Some(mut info) =
+                    parse_sig(None, &f_pub_path, &f.sig, &enum_names, &structs)
+                {
                     info.doc = extract_docs(&f.attrs);
-                    info.file = file_path.to_string_lossy().to_string();
-                    info.line = find_line_in_file(file_path, &format!("fn {}(", info.name));
+                    info.file = si.file_path.to_string_lossy().to_string();
+                    info.line = find_line_in_file(&si.file_path, &format!("fn {}(", info.name));
                     if !methods
                         .iter()
                         .any(|x| x.struct_name == info.struct_name && x.name == info.name)
@@ -543,6 +745,7 @@ pub fn scan_crate_api(crate_name: &str, lib_rs: &Path) -> CrateApi {
         crate_name: crate_name.to_string(),
         enums,
         structs,
+        struct_paths,
         methods,
     }
 }
@@ -588,7 +791,7 @@ fn striv_type_label(kind: &ArgKind) -> String {
         ArgKind::Int(_) => "int".to_string(),
         ArgKind::Bool => "bool".to_string(),
         ArgKind::Float(_) => "float".to_string(),
-        ArgKind::StrRef => "String".to_string(),
+        ArgKind::StrRef | ArgKind::OwnedStr => "String".to_string(),
         ArgKind::U32Slice => "Vec".to_string(),
         ArgKind::U8Slice => "Bytes".to_string(),
         ArgKind::IntoStr | ArgKind::AsPath => "String".to_string(),
@@ -602,15 +805,17 @@ fn striv_type_label(kind: &ArgKind) -> String {
 fn striv_ret_label(ret: &RetKind) -> String {
     match ret {
         RetKind::Unit | RetKind::ResultUnit => String::new(),
-        RetKind::Int => "int".to_string(),
-        RetKind::Bool => "bool".to_string(),
-        RetKind::Float => "float".to_string(),
-        RetKind::Handle(s) | RetKind::ResultHandle(s) => s.clone(),
+        RetKind::Int | RetKind::OptionInt | RetKind::ResultInt => "int".to_string(),
+        RetKind::Bool | RetKind::ResultBool => "bool".to_string(),
+        RetKind::Float | RetKind::OptionFloat | RetKind::ResultFloat => "float".to_string(),
+        RetKind::Str | RetKind::OptionStr | RetKind::ResultStr => "String".to_string(),
+        RetKind::Handle(s) | RetKind::OptionHandle(s) | RetKind::ResultHandle(s) => s.clone(),
     }
 }
 
 fn parse_sig(
     struct_name: Option<&str>,
+    pub_path: &str,
     sig: &syn::Signature,
     enums: &[String],
     structs: &[String],
@@ -641,6 +846,7 @@ fn parse_sig(
     let ret_str = striv_ret_label(&ret);
     Some(MethodInfo {
         struct_name: struct_name.map(|s| s.to_string()),
+        pub_path: pub_path.to_string(),
         name: sig.ident.to_string(),
         receiver,
         is_async: sig.asyncness.is_some(),
@@ -664,6 +870,7 @@ fn classify_arg(ty: &Type, enums: &[String], structs: &[String]) -> Option<ArgKi
                 }
                 "bool" => Some(ArgKind::Bool),
                 "f32" | "f64" => Some(ArgKind::Float(ident)),
+                "String" => Some(ArgKind::OwnedStr),
                 other if enums.iter().any(|e| e == other) => Some(ArgKind::Enum(other.to_string())),
                 other if structs.iter().any(|s| s == other) => {
                     Some(ArgKind::Handle(other.to_string()))
@@ -676,6 +883,9 @@ fn classify_arg(ty: &Type, enums: &[String], structs: &[String]) -> Option<ArgKi
                 let ident = tp.path.segments.last()?.ident.to_string();
                 if ident == "str" && r.mutability.is_none() {
                     return Some(ArgKind::StrRef);
+                }
+                if structs.iter().any(|s| s == &ident) {
+                    return Some(ArgKind::HandleRef(ident, r.mutability.is_some()));
                 }
             }
             if let Type::Slice(sl) = &*r.elem {
@@ -721,27 +931,74 @@ fn classify_arg(ty: &Type, enums: &[String], structs: &[String]) -> Option<ArgKi
     }
 }
 
+fn is_int_name(s: &str) -> bool {
+    matches!(
+        s,
+        "i8" | "i16" | "i32" | "i64" | "isize" | "u8" | "u16" | "u32" | "u64" | "usize"
+    )
+}
+
 fn classify_ret(
     output: &ReturnType,
     self_struct: Option<&str>,
     structs: &[String],
 ) -> Option<RetKind> {
-    let Type::Path(tp) = (match output {
+    let ret_ty = match output {
         ReturnType::Default => return Some(RetKind::Unit),
         ReturnType::Type(_, ty) => &**ty,
-    }) else {
+    };
+    if let Type::Reference(r) = ret_ty {
+        if let Type::Path(tp) = &*r.elem {
+            if tp.path.segments.last().map(|s| s.ident == "str").unwrap_or(false)
+                && r.mutability.is_none()
+            {
+                return Some(RetKind::Str);
+            }
+        }
+        return None;
+    }
+    let Type::Path(tp) = ret_ty else {
         return None;
     };
 
     let seg = tp.path.segments.last()?;
     let ident = seg.ident.to_string();
     match ident.as_str() {
-        "i8" | "i16" | "i32" | "i64" | "isize" | "u8" | "u16" | "u32" | "u64" | "usize" => {
-            Some(RetKind::Int)
-        }
+        s if is_int_name(s) => Some(RetKind::Int),
         "bool" => Some(RetKind::Bool),
         "f32" | "f64" => Some(RetKind::Float),
+        "String" => Some(RetKind::Str),
         "Self" => self_struct.map(|s| RetKind::Handle(s.to_string())),
+        "Option" => {
+            if let PathArguments::AngleBracketed(ab) = &seg.arguments {
+                if let Some(GenericArgument::Type(inner_ty)) = ab.args.first() {
+                    if let Type::Reference(r) = inner_ty {
+                        if type_ident(&r.elem).as_deref() == Some("str") && r.mutability.is_none() {
+                            return Some(RetKind::OptionStr);
+                        }
+                        return None;
+                    }
+                    if let Some(inner_name) = type_ident(inner_ty) {
+                        if is_int_name(&inner_name) {
+                            return Some(RetKind::OptionInt);
+                        }
+                        if matches!(inner_name.as_str(), "f32" | "f64") {
+                            return Some(RetKind::OptionFloat);
+                        }
+                        if inner_name == "String" {
+                            return Some(RetKind::OptionStr);
+                        }
+                        if inner_name == "Self" {
+                            return self_struct.map(|s| RetKind::OptionHandle(s.to_string()));
+                        }
+                        if structs.contains(&inner_name) {
+                            return Some(RetKind::OptionHandle(inner_name));
+                        }
+                    }
+                }
+            }
+            None
+        }
         "Result" => {
             if let PathArguments::AngleBracketed(ab) = &seg.arguments {
                 if let Some(GenericArgument::Type(ok_ty)) = ab.args.first() {
@@ -750,7 +1007,25 @@ fn classify_ret(
                             return Some(RetKind::ResultUnit);
                         }
                     }
+                    if let Type::Reference(r) = ok_ty {
+                        if type_ident(&r.elem).as_deref() == Some("str") && r.mutability.is_none() {
+                            return Some(RetKind::ResultStr);
+                        }
+                        return None;
+                    }
                     if let Some(ok_name) = type_ident(ok_ty) {
+                        if is_int_name(&ok_name) {
+                            return Some(RetKind::ResultInt);
+                        }
+                        if matches!(ok_name.as_str(), "f32" | "f64") {
+                            return Some(RetKind::ResultFloat);
+                        }
+                        if ok_name == "bool" {
+                            return Some(RetKind::ResultBool);
+                        }
+                        if ok_name == "String" {
+                            return Some(RetKind::ResultStr);
+                        }
                         if ok_name == "Self" {
                             return self_struct.map(|s| RetKind::ResultHandle(s.to_string()));
                         }

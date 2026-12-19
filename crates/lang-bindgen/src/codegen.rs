@@ -163,11 +163,15 @@ pub fn emit_crate_bridge(apis: &[CrateApi]) -> (String, SyncSummary) {
                     ArgKind::Float(ty) => {
                         call_args.push(format!("f64::from_bits(arg{} as u64) as {}", i, ty))
                     }
-                    ArgKind::StrRef => {
+                    ArgKind::StrRef | ArgKind::OwnedStr => {
                         out.push_str(&format!(
                             "    let s_arg{i} = unsafe {{ &*(arg{i} as *const String) }};\n"
                         ));
-                        call_args.push(format!("s_arg{i}.as_str()"));
+                        call_args.push(if matches!(arg, ArgKind::OwnedStr) {
+                            format!("s_arg{i}.clone()")
+                        } else {
+                            format!("s_arg{i}.as_str()")
+                        });
                     }
                     ArgKind::U32Slice => {
                         out.push_str(&format!(
@@ -275,6 +279,17 @@ pub fn emit_crate_bridge(apis: &[CrateApi]) -> (String, SyncSummary) {
                     out.push_str(&format!(
                         "    match {call_expr} {{\n        Ok(_) => 1,\n        Err(_) => crate::striv_set_err(1),\n    }}\n"
                     ));
+                }
+                RetKind::Str
+                | RetKind::OptionInt
+                | RetKind::OptionFloat
+                | RetKind::OptionStr
+                | RetKind::OptionHandle(_)
+                | RetKind::ResultInt
+                | RetKind::ResultFloat
+                | RetKind::ResultBool
+                | RetKind::ResultStr => {
+                    out.push_str("    0\n");
                 }
             }
             out.push_str("}\n\n");

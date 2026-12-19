@@ -650,21 +650,7 @@ pub fn emit_dynamic_bridge_crate(
 
         // Winit ApplicationHandler runner
         out.push_str(
-            "static HOT_KEY_CB: AtomicUsize = AtomicUsize::new(0);\n\
-             static HOT_BTN_CB: AtomicUsize = AtomicUsize::new(0);\n\
-             static HOT_MOVE_CB: AtomicUsize = AtomicUsize::new(0);\n\
-             static HOT_SCROLL_CB: AtomicUsize = AtomicUsize::new(0);\n\
-             static HOT_REDRAW_CB: AtomicUsize = AtomicUsize::new(0);\n\
-             #[unsafe(no_mangle)]\n\
-             pub extern \"C\" fn striv_hot_swap_winit_callbacks(key_cb: usize, btn_cb: usize, move_cb: usize, scroll_cb: usize, redraw_cb: usize) -> i64 {\n\
-                 if key_cb != 0 { HOT_KEY_CB.store(key_cb, Ordering::Relaxed); }\n\
-                 if btn_cb != 0 { HOT_BTN_CB.store(btn_cb, Ordering::Relaxed); }\n\
-                 if move_cb != 0 { HOT_MOVE_CB.store(move_cb, Ordering::Relaxed); }\n\
-                 if scroll_cb != 0 { HOT_SCROLL_CB.store(scroll_cb, Ordering::Relaxed); }\n\
-                 if redraw_cb != 0 { HOT_REDRAW_CB.store(redraw_cb, Ordering::Relaxed); }\n\
-                 1\n\
-             }\n\
-             fn map_winit_key_code(code: winit::keyboard::KeyCode) -> i64 {\n\
+            "fn map_winit_key_code(code: winit::keyboard::KeyCode) -> i64 {\n\
                  use winit::keyboard::KeyCode;\n\
                  match code {\n\
                      KeyCode::KeyW => 87, KeyCode::KeyA => 65, KeyCode::KeyS => 83, KeyCode::KeyD => 68,\n\
@@ -774,20 +760,17 @@ pub fn emit_dynamic_bridge_crate(
                              }\n\
                          }\n\
                          WindowEvent::MouseInput { state, button: MouseButton::Left, .. } => {\n\
-                             let f: extern \"C\" fn(i64, i64) -> i64 = unsafe { std::mem::transmute(HOT_BTN_CB.load(Ordering::Relaxed)) };\n\
-                             f(0, if state == ElementState::Pressed { 1 } else { 0 });\n\
+                             (self.on_mouse_btn)(0, if state == ElementState::Pressed { 1 } else { 0 });\n\
                          }\n\
                          WindowEvent::CursorMoved { position, .. } => {\n\
-                             let f: extern \"C\" fn(f64, f64) -> i64 = unsafe { std::mem::transmute(HOT_MOVE_CB.load(Ordering::Relaxed)) };\n\
-                             f(position.x, position.y);\n\
+                             (self.on_mouse_move)(position.x, position.y);\n\
                          }\n\
                          WindowEvent::MouseWheel { delta, .. } => {\n\
                              let s = match delta {\n\
                                  MouseScrollDelta::LineDelta(_, y) => y as f64,\n\
                                  MouseScrollDelta::PixelDelta(p) => p.y / 50.0,\n\
                              };\n\
-                             let f: extern \"C\" fn(f64) -> i64 = unsafe { std::mem::transmute(HOT_SCROLL_CB.load(Ordering::Relaxed)) };\n\
-                             f(s);\n\
+                             (self.on_scroll)(s);\n\
                          }\n\
                          WindowEvent::KeyboardInput { event: kev, .. } => {\n\
                              if let PhysicalKey::Code(c) = kev.physical_key {\n\
@@ -795,15 +778,13 @@ pub fn emit_dynamic_bridge_crate(
                                  if kc != 0 && kc != 290 {\n\
                                      let pressed = if kev.state == ElementState::Pressed && !kev.repeat { 1 } else if kev.state == ElementState::Released { 0 } else { -1 };\n\
                                      if pressed != -1 {\n\
-                                         let f: extern \"C\" fn(i64, i64) -> i64 = unsafe { std::mem::transmute(HOT_KEY_CB.load(Ordering::Relaxed)) };\n\
-                                         f(kc, pressed);\n\
+                                         (self.on_key)(kc, pressed);\n\
                                      }\n\
                                  }\n\
                              }\n\
                          }\n\
                          WindowEvent::RedrawRequested => {\n\
-                             let f: extern \"C\" fn(i64) -> i64 = unsafe { std::mem::transmute(HOT_REDRAW_CB.load(Ordering::Relaxed)) };\n\
-                             f(self.ctx_h);\n\
+                             (self.on_redraw)(self.ctx_h);\n\
                              DYN_CTXS.with(|c| {\n\
                                  let cmap = c.borrow();\n\
                                  if let Some(wctx) = cmap.get(DynDevKey::from(KeyData::from_ffi(self.ctx_h as u64))) {\n\
@@ -823,11 +804,6 @@ pub fn emit_dynamic_bridge_crate(
              thread_local! { static ACTIVE_EGUI_H: RefCell<i64> = const { RefCell::new(0) }; }\n\
              #[unsafe(no_mangle)]\n\
              pub extern \"C\" fn striv_dyn_winit_run(title_h: i64, w: i64, h: i64, egui_h: i64, on_init: i64, on_key: i64, on_mouse_btn: i64, on_mouse_move: i64, on_scroll: i64, on_redraw: i64) -> i64 {\n\
-                 HOT_KEY_CB.store(on_key as usize, Ordering::Relaxed);\n\
-                 HOT_BTN_CB.store(on_mouse_btn as usize, Ordering::Relaxed);\n\
-                 HOT_MOVE_CB.store(on_mouse_move as usize, Ordering::Relaxed);\n\
-                 HOT_SCROLL_CB.store(on_scroll as usize, Ordering::Relaxed);\n\
-                 HOT_REDRAW_CB.store(on_redraw as usize, Ordering::Relaxed);\n\
                  let title = read_str(title_h);\n\
                  let el = winit::event_loop::EventLoop::new().unwrap();\n\
                  el.set_control_flow(winit::event_loop::ControlFlow::Poll);\n\
@@ -869,10 +845,15 @@ pub fn emit_dynamic_bridge_crate(
         for st in &api.structs {
             let key_ty = format!("AutoKey_{}_{}", c_ident, st);
             let pool_nm = format!("AUTO_POOL_{}_{}", c_ident.to_uppercase(), st.to_uppercase());
+            let s_path = api
+                .struct_paths
+                .get(st)
+                .map(|p| format!("{}::{}", c_ident, p))
+                .unwrap_or_else(|| format!("{}::{}", c_ident, st));
             out.push_str(&format!(
                 "new_key_type! {{ pub struct {}; }}\n\
-                 thread_local! {{ static {}: RefCell<SlotMap<{}, {}::{}>> = RefCell::new(SlotMap::with_key()); }}\n",
-                key_ty, pool_nm, key_ty, c_ident, st
+                 thread_local! {{ static {}: RefCell<SlotMap<{}, {}>> = RefCell::new(SlotMap::with_key()); }}\n",
+                key_ty, pool_nm, key_ty, s_path
             ));
         }
         for en in &api.enums {
@@ -887,10 +868,24 @@ pub fn emit_dynamic_bridge_crate(
             if m.args.iter().any(|a| {
                 matches!(
                     a,
-                    ArgKind::U32Slice | ArgKind::U8Slice | ArgKind::MutFloat(_) | ArgKind::MutInt(_) | ArgKind::Enum(_)
+                    ArgKind::U32Slice
+                        | ArgKind::U8Slice
+                        | ArgKind::MutFloat(_)
+                        | ArgKind::MutInt(_)
+                        | ArgKind::Enum(_)
+                        | ArgKind::Handle(_)
                 )
             }) {
                 continue;
+            }
+            // Skip methods that take a HandleRef to the same struct as `self` to avoid RefCell double-borrow.
+            if let (Some(sn), Some(_)) = (&m.struct_name, m.receiver) {
+                if m.args
+                    .iter()
+                    .any(|a| matches!(a, ArgKind::HandleRef(st, _) if st == sn))
+                {
+                    continue;
+                }
             }
             let striv_name = match &m.struct_name {
                 Some(sn) => format!("{}__{}", sn, m.name),
@@ -903,6 +898,7 @@ pub fn emit_dynamic_bridge_crate(
             let mut c_params = Vec::new();
             let mut sig_p = String::new();
             let mut call_args = Vec::new();
+            let mut ref_wraps: Vec<(String, String, String, String, bool)> = Vec::new();
             if m.receiver.is_some() {
                 c_params.push("self_h: i64".to_string());
                 sig_p.push('i');
@@ -930,25 +926,30 @@ pub fn emit_dynamic_bridge_crate(
                         sig_p.push('i');
                         call_args.push(format!("&read_str({})", pn));
                     }
-                    ArgKind::Handle(st) | ArgKind::HandleRef(st, _) => {
+                    ArgKind::OwnedStr => {
                         c_params.push(format!("{}: i64", pn));
                         sig_p.push('i');
+                        call_args.push(format!("read_str({})", pn));
+                    }
+                    ArgKind::HandleRef(st, is_mut) => {
+                        c_params.push(format!("{}: i64", pn));
+                        sig_p.push('i');
+                        let var_nm = format!("href_{}", ai);
                         let key_ty = format!("AutoKey_{}_{}", c_ident, st);
                         let pool_nm = format!("AUTO_POOL_{}_{}", c_ident.to_uppercase(), st.to_uppercase());
-                        call_args.push(format!(
-                            "&{}.with(|p| p.borrow().get({}::from(KeyData::from_ffi({} as u64))).unwrap().clone())",
-                            pool_nm, key_ty, pn
-                        ));
+                        ref_wraps.push((var_nm.clone(), pool_nm, key_ty, pn, *is_mut));
+                        call_args.push(var_nm);
                     }
                     _ => {}
                 }
             }
             let (ret_c_ty, sig_r) = match &m.ret {
-                RetKind::Float => ("f64", 'f'),
+                RetKind::Float | RetKind::OptionFloat | RetKind::ResultFloat => ("f64", 'f'),
+                RetKind::Str | RetKind::OptionStr | RetKind::ResultStr => ("i64", 's'),
                 _ => ("i64", 'i'),
             };
             let abi_sig = format!("{}->{}", sig_p, sig_r);
-            let raw_call = match (&m.struct_name, m.receiver) {
+            let mut raw_call = match (&m.struct_name, m.receiver) {
                 (Some(sn), Some(is_mut)) => {
                     let key_ty = format!("AutoKey_{}_{}", c_ident, sn);
                     let pool_nm = format!("AUTO_POOL_{}_{}", c_ident.to_uppercase(), sn.to_uppercase());
@@ -959,18 +960,55 @@ pub fn emit_dynamic_bridge_crate(
                         pool_nm, borrow_fn, get_fn, key_ty, m.name, call_args.join(", ")
                     )
                 }
-                (Some(sn), None) => format!("{}::{}::{}({})", c_ident, sn, m.name, call_args.join(", ")),
-                (None, _) => format!("{}::{}({})", c_ident, m.name, call_args.join(", ")),
+                (Some(_), None) => format!("{}::{}::{}({})", c_ident, m.pub_path, m.name, call_args.join(", ")),
+                (None, _) => format!("{}::{}({})", c_ident, m.pub_path, call_args.join(", ")),
             };
+            for (var_nm, pool_nm, key_ty, pn, is_mut) in ref_wraps.into_iter().rev() {
+                let borrow_fn = if is_mut { "borrow_mut" } else { "borrow" };
+                let get_fn = if is_mut { "get_mut" } else { "get" };
+                raw_call = format!(
+                    "{}.with(|p| {{ let mut b = p.{}(); let {} = b.{}({}::from(KeyData::from_ffi({} as u64))).unwrap(); {} }})",
+                    pool_nm, borrow_fn, var_nm, get_fn, key_ty, pn, raw_call
+                );
+            }
             let body = match &m.ret {
                 RetKind::Unit => format!("{}; 0", raw_call),
                 RetKind::Int => format!("({}) as i64", raw_call),
                 RetKind::Bool => format!("if {} {{ 1 }} else {{ 0 }}", raw_call),
                 RetKind::Float => format!("({}) as f64", raw_call),
+                RetKind::Str => format!("let s = {}; alloc_str(s.as_ref())", raw_call),
+                RetKind::OptionInt => format!("match {} {{ Some(v) => v as i64, None => 0 }}", raw_call),
+                RetKind::OptionFloat => format!("match {} {{ Some(v) => v as f64, None => 0.0 }}", raw_call),
+                RetKind::OptionStr => {
+                    format!("match {} {{ Some(s) => alloc_str(s.as_ref()), None => alloc_str(\"\") }}", raw_call)
+                }
+                RetKind::OptionHandle(st) => {
+                    let pool_nm = format!("AUTO_POOL_{}_{}", c_ident.to_uppercase(), st.to_uppercase());
+                    format!(
+                        "match {} {{ Some(v) => {}.with(|p| p.borrow_mut().insert(v).data().as_ffi() as i64), None => 0 }}",
+                        raw_call, pool_nm
+                    )
+                }
                 RetKind::Handle(st) => {
                     let pool_nm = format!("AUTO_POOL_{}_{}", c_ident.to_uppercase(), st.to_uppercase());
                     format!("let v = {}; {}.with(|p| p.borrow_mut().insert(v).data().as_ffi() as i64)", raw_call, pool_nm)
                 }
+                RetKind::ResultInt => format!(
+                    "match {} {{ Ok(v) => v as i64, Err(e) => {{ let eh = alloc_str(&format!(\"{{:?}}\", e)); (host().set_err)(eh); 0 }} }}",
+                    raw_call
+                ),
+                RetKind::ResultFloat => format!(
+                    "match {} {{ Ok(v) => v as f64, Err(e) => {{ let eh = alloc_str(&format!(\"{{:?}}\", e)); (host().set_err)(eh); 0.0 }} }}",
+                    raw_call
+                ),
+                RetKind::ResultBool => format!(
+                    "match {} {{ Ok(v) => if v {{ 1 }} else {{ 0 }}, Err(e) => {{ let eh = alloc_str(&format!(\"{{:?}}\", e)); (host().set_err)(eh); 0 }} }}",
+                    raw_call
+                ),
+                RetKind::ResultStr => format!(
+                    "match {} {{ Ok(s) => alloc_str(s.as_ref()), Err(e) => {{ let eh = alloc_str(&format!(\"{{:?}}\", e)); (host().set_err)(eh); alloc_str(\"\") }} }}",
+                    raw_call
+                ),
                 RetKind::ResultHandle(st) => {
                     let pool_nm = format!("AUTO_POOL_{}_{}", c_ident.to_uppercase(), st.to_uppercase());
                     format!(
