@@ -95,9 +95,9 @@ fn main() {
             )
             .expect("Konnte striv.toml nicht schreiben");
             let main_src = if is_odin {
-                "main :: proc() -> int {\n    msg := \"Hallo aus Striv im Odin-Modus!\"\n    print(msg)\n    return 0\n}\n"
+                "main :: proc() {\n    msg := \"Hallo aus Striv im Odin-Modus!\"\n    print(msg)\n}\n\ntest_example :: proc() {\n    assert(1 + 1 == 2)\n}\n"
             } else {
-                "fn main() {\n    print(\"Willkommen in Striv!\")\n}\n"
+                "fn main() {\n    print(\"Willkommen in Striv!\")\n}\n\nfn test_example() {\n    assert(1 + 1 == 2)\n}\n"
             };
             std::fs::write(root.join("src/main.strv"), main_src)
                 .expect("Konnte src/main.strv nicht schreiben");
@@ -145,39 +145,77 @@ fn main() {
             std::fs::write(out_path, cs).expect("Konnte .cs Datei nicht schreiben");
             println!("[Striv] C#-Modding-Bindings erzeugt: {}", out_path);
         }
+        "check" => {
+            let path = args
+                .get(2)
+                .expect("Please provide a file: striv check <file.strv>");
+            match run_check(std::path::Path::new(path)) {
+                Ok(()) => {
+                    println!("OK: {}", path);
+                }
+                Err(count) => {
+                    eprintln!("Found {} error(s) in {}", count, path);
+                    std::process::exit(1);
+                }
+            }
+        }
         "test" => {
             let path = args
                 .get(2)
-                .expect("Please provide a file: striv-cli test suite.strv");
-            let compile_start = Instant::now();
-            let prog = striv_syntax::load_program_with_imports(std::path::Path::new(path))
-                .expect("Failed to load program");
+                .expect("Please provide a file or directory: striv test <file_or_dir>");
+            let files = collect_strv_files(std::path::Path::new(path));
+            if files.is_empty() {
+                eprintln!("No .strv files found in '{}'", path);
+                std::process::exit(1);
+            }
 
-            let mut jit = JitCompiler::new();
-            let tests = jit.compile_tests(&prog);
-            let compile_dur = compile_start.elapsed();
+            let mut total_passed = 0usize;
+            let mut total_failed = 0usize;
+            let mut total_compile = std::time::Duration::ZERO;
+            let mut total_exec = std::time::Duration::ZERO;
 
-            let mut passed = 0;
-            let mut failed = 0;
-            for (name, test_fn) in tests {
-                let _ = lang_runtime::take_assert_failed();
-                let t0 = Instant::now();
-                test_fn();
-                let dur = t0.elapsed();
-                if lang_runtime::take_assert_failed() {
-                    println!("  FAIL  {} ({:?})", name, dur);
-                    failed += 1;
-                } else {
-                    println!("  PASS  {} ({:?})", name, dur);
-                    passed += 1;
+            for file in &files {
+                ensure_project_bridge(file);
+                let compile_start = Instant::now();
+                let prog = match striv_syntax::load_program_with_imports(file) {
+                    Ok(p) => p,
+                    Err(e) => {
+                        eprintln!("  FAIL  {} (load error: {})", file.display(), e);
+                        total_failed += 1;
+                        continue;
+                    }
+                };
+                let mut jit = JitCompiler::new();
+                let tests = jit.compile_tests(&prog);
+                let compile_dur = compile_start.elapsed();
+                total_compile += compile_dur;
+
+                for (name, test_fn) in tests {
+                    let _ = lang_runtime::take_assert_failed();
+                    let t0 = Instant::now();
+                    test_fn();
+                    let dur = t0.elapsed();
+                    total_exec += dur;
+                    let label = if files.len() > 1 {
+                        format!("{}::{}", file.display(), name)
+                    } else {
+                        name
+                    };
+                    if lang_runtime::take_assert_failed() {
+                        println!("  FAIL  {} ({:?})", label, dur);
+                        total_failed += 1;
+                    } else {
+                        println!("  PASS  {} ({:?})", label, dur);
+                        total_passed += 1;
+                    }
                 }
             }
             println!("--------------------------------------------------");
             println!(
-                "{} passed, {} failed (compiled in {:?})",
-                passed, failed, compile_dur
+                "{} passed, {} failed (compiled in {:?}, ran in {:?})",
+                total_passed, total_failed, total_compile, total_exec
             );
-            if failed > 0 {
+            if total_failed > 0 {
                 std::process::exit(1);
             }
         }
@@ -619,9 +657,132 @@ fn remove_toml_entry(toml_path: &std::path::Path, key: &str) -> bool {
     removed
 }
 
+fn offset_to_line_col(src: &str, offset: usize) -> (usize, usize) {
+    let clamped = offset.min(src.len());
+    let mut line = 1usize;
+    let mut col = 1usize;
+    for b in src.bytes().take(clamped) {
+        if b == b'\n' {
+            line += 1;
+            col = 1;
+        } else {
+            col += 1;
+        }
+    }
+    (line, col)
+}
+
+fn run_check(path: &std::path::Path) -> Result<(), usize> {
+    let src = match fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("{}: error: failed to read file: {}", path.display(), e);
+            return Err(1);
+        }
+    };
+    let dialect = striv_syntax::detect_dialect_for_path(path);
+    let initial_errors = striv_syntax::check_diagnostics_with_dialect_and_tweaks(&src, dialect, &[]);
+    let errors = if !initial_errors.is_empty() {
+        initial_errors
+    } else {
+        let extra_tweaks: Vec<String> = striv_syntax::load_program_with_imports(path)
+            .ok()
+            .map(|prog| prog.tweaks.into_iter().map(|(k, _)| k).collect())
+            .unwrap_or_default();
+        if extra_tweaks.is_empty() {
+            initial_errors
+        } else {
+            striv_syntax::check_diagnostics_with_dialect_and_tweaks(&src, dialect, &extra_tweaks)
+        }
+    };
+    if errors.is_empty() {
+        return Ok(());
+    }
+    for err in &errors {
+        let (line, col) = offset_to_line_col(&src, err.span.start);
+        eprintln!(
+            "{}:{}:{}: error: {}",
+            path.display(),
+            line,
+            col,
+            err.message
+        );
+    }
+    Err(errors.len())
+}
+
+fn collect_strv_files(path: &std::path::Path) -> Vec<std::path::PathBuf> {
+    if path.is_file() {
+        return vec![path.to_path_buf()];
+    }
+    let mut out = Vec::new();
+    collect_strv_recursive(path, &mut out);
+    out.sort();
+    out
+}
+
+fn collect_strv_recursive(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.is_dir() {
+            let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
+            if matches!(name, "target" | ".git" | "node_modules") {
+                continue;
+            }
+            collect_strv_recursive(&p, out);
+        } else if p.extension().and_then(|s| s.to_str()) == Some("strv") {
+            out.push(p);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_offset_to_line_col() {
+        let src = "line1\nline2\nline3";
+        assert_eq!(offset_to_line_col(src, 0), (1, 1));
+        assert_eq!(offset_to_line_col(src, 6), (2, 1));
+        assert_eq!(offset_to_line_col(src, 14), (3, 3));
+    }
+
+    #[test]
+    fn test_collect_strv_files() {
+        let dir = std::env::temp_dir().join("striv_cli_collect_test");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("sub")).unwrap();
+        fs::create_dir_all(dir.join("target")).unwrap();
+        fs::write(dir.join("a.strv"), "void fn main() {}\n").unwrap();
+        fs::write(dir.join("sub/b.strv"), "void fn main() {}\n").unwrap();
+        fs::write(dir.join("sub/ignored.txt"), "hi").unwrap();
+        fs::write(dir.join("target/skip.strv"), "void fn main() {}\n").unwrap();
+
+        let files = collect_strv_files(&dir);
+        assert_eq!(files.len(), 2);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_run_check_valid_and_invalid() {
+        let dir = std::env::temp_dir().join("striv_cli_check_test");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let ok_file = dir.join("ok.strv");
+        fs::write(&ok_file, "fn main() {\n    let x = 1\n}\n").unwrap();
+        assert!(run_check(&ok_file).is_ok());
+
+        let bad_file = dir.join("bad.strv");
+        fs::write(&bad_file, "fn main() {\n    let x = 0xZZZZ\n}\n").unwrap();
+        assert!(run_check(&bad_file).is_err());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn test_upsert_and_remove_toml_entry() {
