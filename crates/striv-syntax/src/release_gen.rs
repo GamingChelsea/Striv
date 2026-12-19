@@ -503,6 +503,16 @@ fn emit_expr(expr: &Expr, structs: &HashSet<String>) -> String {
         Expr::PathConst { ty, member } => format!("{}::{}", ty, member),
         Expr::FieldAccess { var, field } => format!("{}.{}", var, field),
         Expr::Index { var, index } => format!("{}[({}) as usize]", var, emit_expr(index, structs)),
+        Expr::ChainMethodCall {
+            receiver,
+            method,
+            args,
+        } => format!(
+            "{}.{}({})",
+            emit_expr(receiver, structs),
+            method,
+            emit_call_args(args, structs)
+        ),
         Expr::VecLit(items) => format!("vec![{}]", emit_call_args(items, structs)),
         Expr::Tuple(items) => format!("({})", emit_call_args(items, structs)),
         Expr::TupleIndex { tuple, idx } => format!("{}.{}", emit_expr(tuple, structs), idx),

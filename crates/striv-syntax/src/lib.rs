@@ -331,6 +331,11 @@ pub enum Expr {
         method: String,
         args: Vec<Expr>,
     },
+    ChainMethodCall {
+        receiver: Box<Expr>,
+        method: String,
+        args: Vec<Expr>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -2144,11 +2149,26 @@ impl Parser {
                             _ => panic!("Member name expected after `.`"),
                         };
                         if self.peek() == Some(&Token::LParen) {
-                            Expr::MethodCall {
+                            let mut expr = Expr::MethodCall {
                                 receiver: n,
                                 method: member,
                                 args: self.parse_args(),
+                            };
+                            while self.peek() == Some(&Token::Dot) {
+                                self.next(); // `.`
+                                let next_member = match self.next() {
+                                    Some(Token::Ident(m)) => m,
+                                    Some(Token::Spawn) => "spawn".to_string(),
+                                    _ => panic!("Member name expected after `.`"),
+                                };
+                                let next_args = self.parse_args();
+                                expr = Expr::ChainMethodCall {
+                                    receiver: Box::new(expr),
+                                    method: next_member,
+                                    args: next_args,
+                                };
                             }
+                            expr
                         } else {
                             Expr::FieldAccess {
                                 var: n,

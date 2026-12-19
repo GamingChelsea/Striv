@@ -817,6 +817,31 @@ pub extern "C" fn striv_str_trim(s: *const String) -> *mut String {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn striv_str_to_lower(s: *const String) -> *mut String {
+    Box::into_raw(Box::new(unsafe { (*s).to_lowercase() }))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn striv_str_to_upper(s: *const String) -> *mut String {
+    Box::into_raw(Box::new(unsafe { (*s).to_uppercase() }))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn striv_str_ends_with(s: *const String, pat: *const String) -> i64 {
+    unsafe { (*s).ends_with((*pat).as_str()) as i64 }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn striv_str_len(s: *const String) -> i64 {
+    unsafe { (&*s).len() as i64 }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn striv_str_is_empty(s: *const String) -> i64 {
+    unsafe { (&*s).is_empty() as i64 }
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn striv_str_contains(s: *const String, pat: *const String) -> i64 {
     unsafe { (*s).contains((*pat).as_str()) as i64 }
 }

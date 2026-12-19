@@ -297,7 +297,21 @@ struct CompileEnv<'a> {
     vec_get_ref: cranelift::codegen::ir::FuncRef,
     vec_set_ref: cranelift::codegen::ir::FuncRef,
     vec_len_ref: cranelift::codegen::ir::FuncRef,
+    vec_pop_ref: cranelift::codegen::ir::FuncRef,
+    vec_is_empty_ref: cranelift::codegen::ir::FuncRef,
+    vec_clear_ref: cranelift::codegen::ir::FuncRef,
     vec_free_ref: cranelift::codegen::ir::FuncRef,
+    str_trim_ref: cranelift::codegen::ir::FuncRef,
+    str_to_lower_ref: cranelift::codegen::ir::FuncRef,
+    str_to_upper_ref: cranelift::codegen::ir::FuncRef,
+    str_contains_ref: cranelift::codegen::ir::FuncRef,
+    str_starts_with_ref: cranelift::codegen::ir::FuncRef,
+    str_ends_with_ref: cranelift::codegen::ir::FuncRef,
+    str_replace_ref: cranelift::codegen::ir::FuncRef,
+    str_len_ref: cranelift::codegen::ir::FuncRef,
+    str_to_int_ref: cranelift::codegen::ir::FuncRef,
+    str_to_float_ref: cranelift::codegen::ir::FuncRef,
+    str_is_empty_ref: cranelift::codegen::ir::FuncRef,
     svec_new_ref: cranelift::codegen::ir::FuncRef,
     svec_push_ref: cranelift::codegen::ir::FuncRef,
     svec_get_ptr_ref: cranelift::codegen::ir::FuncRef,
@@ -433,7 +447,21 @@ impl JitCompiler {
         builder.symbol("striv_vec_get", lang_runtime::striv_vec_get as *const u8);
         builder.symbol("striv_vec_set", lang_runtime::striv_vec_set as *const u8);
         builder.symbol("striv_vec_len", lang_runtime::striv_vec_len as *const u8);
+        builder.symbol("striv_vec_pop", lang_runtime::striv_vec_pop as *const u8);
+        builder.symbol("striv_vec_is_empty", lang_runtime::striv_vec_is_empty as *const u8);
+        builder.symbol("striv_vec_clear", lang_runtime::striv_vec_clear as *const u8);
         builder.symbol("striv_vec_free", lang_runtime::striv_vec_free as *const u8);
+        builder.symbol("striv_str_trim", lang_runtime::striv_str_trim as *const u8);
+        builder.symbol("striv_str_to_lower", lang_runtime::striv_str_to_lower as *const u8);
+        builder.symbol("striv_str_to_upper", lang_runtime::striv_str_to_upper as *const u8);
+        builder.symbol("striv_str_contains", lang_runtime::striv_str_contains as *const u8);
+        builder.symbol("striv_str_starts_with", lang_runtime::striv_str_starts_with as *const u8);
+        builder.symbol("striv_str_ends_with", lang_runtime::striv_str_ends_with as *const u8);
+        builder.symbol("striv_str_replace", lang_runtime::striv_str_replace as *const u8);
+        builder.symbol("striv_str_len", lang_runtime::striv_str_len as *const u8);
+        builder.symbol("striv_str_to_int", lang_runtime::striv_str_to_int as *const u8);
+        builder.symbol("striv_str_to_float", lang_runtime::striv_str_to_float as *const u8);
+        builder.symbol("striv_str_is_empty", lang_runtime::striv_str_is_empty as *const u8);
         builder.symbol("striv_svec_new", lang_runtime::striv_svec_new as *const u8);
         builder.symbol(
             "striv_svec_push",
@@ -635,6 +663,21 @@ impl JitCompiler {
         jit
     }
 
+    pub fn try_compile_program(&mut self, prog: &Program) -> Result<*const u8, String> {
+        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.compile_program(prog)
+        }));
+        res.map_err(|payload| {
+            if let Some(s) = payload.downcast_ref::<&str>() {
+                (*s).to_string()
+            } else if let Some(s) = payload.downcast_ref::<String>() {
+                s.clone()
+            } else {
+                "Internal compiler error".to_string()
+            }
+        })
+    }
+
     pub fn compile_program(&mut self, prog: &Program) -> *const u8 {
         if self.sandbox_mode && !prog.extern_fns.is_empty() {
             panic!("Sandbox-Verstoß: Externe C-Bibliotheken sind in Mods verboten!");
@@ -751,6 +794,74 @@ impl JitCompiler {
         let tweak_get_vec_id = self
             .module
             .declare_function("striv_tweak_get_vec", Linkage::Import, &sig_tweak_str)
+            .unwrap();
+        let str_trim_id = self
+            .module
+            .declare_function("striv_str_trim", Linkage::Import, &sig_tweak_str)
+            .unwrap();
+        let str_to_lower_id = self
+            .module
+            .declare_function("striv_str_to_lower", Linkage::Import, &sig_tweak_str)
+            .unwrap();
+        let str_to_upper_id = self
+            .module
+            .declare_function("striv_str_to_upper", Linkage::Import, &sig_tweak_str)
+            .unwrap();
+        let str_len_id = self
+            .module
+            .declare_function("striv_str_len", Linkage::Import, &sig_tweak_str)
+            .unwrap();
+        let str_to_int_id = self
+            .module
+            .declare_function("striv_str_to_int", Linkage::Import, &sig_tweak_str)
+            .unwrap();
+        let str_is_empty_id = self
+            .module
+            .declare_function("striv_str_is_empty", Linkage::Import, &sig_tweak_str)
+            .unwrap();
+        let vec_pop_id = self
+            .module
+            .declare_function("striv_vec_pop", Linkage::Import, &sig_tweak_str)
+            .unwrap();
+        let vec_is_empty_id = self
+            .module
+            .declare_function("striv_vec_is_empty", Linkage::Import, &sig_tweak_str)
+            .unwrap();
+        let mut sig_str_to_f64 = self.module.make_signature();
+        sig_str_to_f64.params.push(AbiParam::new(int_ty));
+        sig_str_to_f64.returns.push(AbiParam::new(types::F64));
+        let str_to_float_id = self
+            .module
+            .declare_function("striv_str_to_float", Linkage::Import, &sig_str_to_f64)
+            .unwrap();
+        let mut sig_str_2 = self.module.make_signature();
+        sig_str_2.params.push(AbiParam::new(int_ty));
+        sig_str_2.params.push(AbiParam::new(int_ty));
+        sig_str_2.returns.push(AbiParam::new(int_ty));
+        let str_contains_id = self
+            .module
+            .declare_function("striv_str_contains", Linkage::Import, &sig_str_2)
+            .unwrap();
+        let str_starts_with_id = self
+            .module
+            .declare_function("striv_str_starts_with", Linkage::Import, &sig_str_2)
+            .unwrap();
+        let str_ends_with_id = self
+            .module
+            .declare_function("striv_str_ends_with", Linkage::Import, &sig_str_2)
+            .unwrap();
+        let mut sig_str_3 = self.module.make_signature();
+        sig_str_3.params.push(AbiParam::new(int_ty));
+        sig_str_3.params.push(AbiParam::new(int_ty));
+        sig_str_3.params.push(AbiParam::new(int_ty));
+        sig_str_3.returns.push(AbiParam::new(int_ty));
+        let str_replace_id = self
+            .module
+            .declare_function("striv_str_replace", Linkage::Import, &sig_str_3)
+            .unwrap();
+        let vec_clear_id = self
+            .module
+            .declare_function("striv_vec_clear", Linkage::Import, &sig_int)
             .unwrap();
 
         let mut sig_vec_new = self.module.make_signature();
@@ -1559,6 +1670,48 @@ impl JitCompiler {
                     bytes_read_f64_ref: self
                         .module
                         .declare_func_in_func(bytes_read_f64_id, builder.func),
+                    vec_pop_ref: self
+                        .module
+                        .declare_func_in_func(vec_pop_id, builder.func),
+                    vec_is_empty_ref: self
+                        .module
+                        .declare_func_in_func(vec_is_empty_id, builder.func),
+                    vec_clear_ref: self
+                        .module
+                        .declare_func_in_func(vec_clear_id, builder.func),
+                    str_trim_ref: self
+                        .module
+                        .declare_func_in_func(str_trim_id, builder.func),
+                    str_to_lower_ref: self
+                        .module
+                        .declare_func_in_func(str_to_lower_id, builder.func),
+                    str_to_upper_ref: self
+                        .module
+                        .declare_func_in_func(str_to_upper_id, builder.func),
+                    str_contains_ref: self
+                        .module
+                        .declare_func_in_func(str_contains_id, builder.func),
+                    str_starts_with_ref: self
+                        .module
+                        .declare_func_in_func(str_starts_with_id, builder.func),
+                    str_ends_with_ref: self
+                        .module
+                        .declare_func_in_func(str_ends_with_id, builder.func),
+                    str_replace_ref: self
+                        .module
+                        .declare_func_in_func(str_replace_id, builder.func),
+                    str_len_ref: self
+                        .module
+                        .declare_func_in_func(str_len_id, builder.func),
+                    str_to_int_ref: self
+                        .module
+                        .declare_func_in_func(str_to_int_id, builder.func),
+                    str_to_float_ref: self
+                        .module
+                        .declare_func_in_func(str_to_float_id, builder.func),
+                    str_is_empty_ref: self
+                        .module
+                        .declare_func_in_func(str_is_empty_id, builder.func),
                     fn_ret_handles: &fn_ret_handles,
                     fn_ret_floats: &fn_ret_floats,
                     fn_ret_i32: &fn_ret_i32,
@@ -2469,28 +2622,66 @@ fn compile_method_call(
         if type_name == "Ecs" && method == "set" {
             let ecs_ptr = builder.use_var(var);
             let ent_val = compile_expr(&args[0], builder, vars, env);
-            let (s_name, fields) = match &args[1] {
-                Expr::StructInit { name, fields } => (name.clone(), fields),
-                _ => panic!("ecs.set(ent, Struct {{ ... }}) expects a struct literal"),
+            let (s_name, byte_size, base) = match &args[1] {
+                Expr::StructInit { name, fields } => {
+                    let def = env
+                        .structs
+                        .get(name)
+                        .unwrap_or_else(|| panic!("Unknown struct '{}' in ecs.set()", name))
+                        .clone();
+                    let byte_size = struct_byte_size(&def);
+                    let slot = builder.create_sized_stack_slot(StackSlotData::new(
+                        StackSlotKind::ExplicitSlot,
+                        byte_size,
+                        3,
+                    ));
+                    let base = builder.ins().stack_addr(env.int_ty, slot, 0);
+                    if def.sync_mask != 0 {
+                        let zero = builder.ins().iconst(env.int_ty, 0);
+                        builder.ins().store(MemFlagsData::new(), zero, base, 0);
+                    }
+                    for (f_name, f_expr) in fields {
+                        let v = compile_expr(f_expr, builder, vars, env);
+                        let off = field_offset(&def, f_name);
+                        let f_ty = field_type(&def, f_name);
+                        store_struct_field(builder, v, base, off, f_ty);
+                    }
+                    (name.clone(), byte_size, base)
+                }
+                Expr::Var(var_name) => match vars.get(var_name).cloned() {
+                    Some(VarInfo::Struct {
+                        slot, struct_name, ..
+                    }) => {
+                        let def = env
+                            .structs
+                            .get(&struct_name)
+                            .unwrap_or_else(|| panic!("Unknown struct '{}' in ecs.set()", struct_name))
+                            .clone();
+                        let byte_size = struct_byte_size(&def);
+                        let base = builder.ins().stack_addr(env.int_ty, slot, 0);
+                        (struct_name, byte_size, base)
+                    }
+                    Some(VarInfo::StructPtr {
+                        ptr_var,
+                        struct_name,
+                        ..
+                    }) => {
+                        let def = env
+                            .structs
+                            .get(&struct_name)
+                            .unwrap_or_else(|| panic!("Unknown struct '{}' in ecs.set()", struct_name))
+                            .clone();
+                        let byte_size = struct_byte_size(&def);
+                        let base = builder.use_var(ptr_var);
+                        (struct_name, byte_size, base)
+                    }
+                    _ => panic!(
+                        "ecs.set(ent, val) expects a struct literal or struct variable, got '{}'",
+                        var_name
+                    ),
+                },
+                _ => panic!("ecs.set(ent, val) expects a struct literal or struct variable"),
             };
-            let def = env.structs.get(&s_name).unwrap().clone();
-            let byte_size = struct_byte_size(&def);
-            let slot = builder.create_sized_stack_slot(StackSlotData::new(
-                StackSlotKind::ExplicitSlot,
-                byte_size,
-                3,
-            ));
-            let base = builder.ins().stack_addr(env.int_ty, slot, 0);
-            if def.sync_mask != 0 {
-                let zero = builder.ins().iconst(env.int_ty, 0);
-                builder.ins().store(MemFlagsData::new(), zero, base, 0);
-            }
-            for (f_name, f_expr) in fields {
-                let v = compile_expr(f_expr, builder, vars, env);
-                let off = field_offset(&def, f_name);
-                let f_ty = field_type(&def, f_name);
-                store_struct_field(builder, v, base, off, f_ty);
-            }
             let tid = builder
                 .ins()
                 .iconst(env.int_ty, striv_syntax::fnv1a_64(&s_name));
@@ -2504,6 +2695,9 @@ fn compile_method_call(
 
     if let Some(VarInfo::Str { var, .. }) = vars.get(receiver).cloned() {
         let s_ptr = builder.use_var(var);
+        if let Some(val) = compile_str_method_on_ptr(s_ptr, method, args, builder, vars, env) {
+            return val;
+        }
         let fn_key = format!("String__{}", method);
         let (f_ref, param_meta) = env
             .funcs
@@ -2684,6 +2878,20 @@ fn compile_method_call(
             "len" => {
                 let c = builder.ins().call(env.vec_len_ref, &[v_ptr]);
                 builder.inst_results(c)[0]
+            }
+            "pop" => {
+                assert!(*is_mut, "Error: '{}' must be `mut` to pop!", receiver);
+                let c = builder.ins().call(env.vec_pop_ref, &[v_ptr]);
+                builder.inst_results(c)[0]
+            }
+            "is_empty" => {
+                let c = builder.ins().call(env.vec_is_empty_ref, &[v_ptr]);
+                builder.inst_results(c)[0]
+            }
+            "clear" => {
+                assert!(*is_mut, "Error: '{}' must be `mut` to clear!", receiver);
+                builder.ins().call(env.vec_clear_ref, &[v_ptr]);
+                builder.ins().iconst(env.int_ty, 0)
             }
             _ => panic!("Unknown Vec method: {}", method),
         };
@@ -4891,7 +5099,72 @@ fn compile_expr(
             method,
             args,
         } => compile_method_call(receiver, method, args, builder, vars, env),
+        Expr::ChainMethodCall {
+            receiver,
+            method,
+            args,
+        } => {
+            let recv_val = compile_expr(receiver, builder, vars, env);
+            if let Some(val) = compile_str_method_on_ptr(recv_val, method, args, builder, vars, env) {
+                val
+            } else {
+                panic!("Unknown chained method '.{}()'", method);
+            }
+        }
     }
+}
+
+fn compile_str_method_on_ptr(
+    s_ptr: Value,
+    method: &str,
+    args: &[Expr],
+    builder: &mut FunctionBuilder,
+    vars: &HashMap<String, VarInfo>,
+    env: &mut CompileEnv,
+) -> Option<Value> {
+    let call_ref = match method {
+        "trim" => {
+            let c = builder.ins().call(env.str_trim_ref, &[s_ptr]);
+            return Some(builder.inst_results(c)[0]);
+        }
+        "to_lower" => {
+            let c = builder.ins().call(env.str_to_lower_ref, &[s_ptr]);
+            return Some(builder.inst_results(c)[0]);
+        }
+        "to_upper" => {
+            let c = builder.ins().call(env.str_to_upper_ref, &[s_ptr]);
+            return Some(builder.inst_results(c)[0]);
+        }
+        "len" => {
+            let c = builder.ins().call(env.str_len_ref, &[s_ptr]);
+            return Some(builder.inst_results(c)[0]);
+        }
+        "to_int" => {
+            let c = builder.ins().call(env.str_to_int_ref, &[s_ptr]);
+            return Some(builder.inst_results(c)[0]);
+        }
+        "to_float" => {
+            let c = builder.ins().call(env.str_to_float_ref, &[s_ptr]);
+            return Some(builder.inst_results(c)[0]);
+        }
+        "is_empty" => {
+            let c = builder.ins().call(env.str_is_empty_ref, &[s_ptr]);
+            return Some(builder.inst_results(c)[0]);
+        }
+        "contains" => env.str_contains_ref,
+        "starts_with" => env.str_starts_with_ref,
+        "ends_with" => env.str_ends_with_ref,
+        "replace" => {
+            let a = compile_expr(&args[0], builder, vars, env);
+            let b = compile_expr(&args[1], builder, vars, env);
+            let c = builder.ins().call(env.str_replace_ref, &[s_ptr, a, b]);
+            return Some(builder.inst_results(c)[0]);
+        }
+        _ => return None,
+    };
+    let pat = compile_expr(&args[0], builder, vars, env);
+    let c = builder.ins().call(call_ref, &[s_ptr, pat]);
+    Some(builder.inst_results(c)[0])
 }
 
 fn expand_trailing_blocks(funcs: &[striv_syntax::Function]) -> Vec<striv_syntax::Function> {
@@ -5335,6 +5608,14 @@ fn collect_free_vars_in_expr(
             collect_free_vars_in_expr(left, bound, out);
             collect_free_vars_in_expr(right, bound, out);
         }
+        Expr::ChainMethodCall {
+            receiver, args, ..
+        } => {
+            collect_free_vars_in_expr(receiver, bound, out);
+            for a in args {
+                collect_free_vars_in_expr(a, bound, out);
+            }
+        }
         Expr::MethodCall {
             receiver,
             method,
@@ -5377,7 +5658,7 @@ fn collect_free_vars_in_expr(
 fn expr_struct_type(
     expr: &Expr,
     vars: &HashMap<String, VarInfo>,
-    env: &CompileEnv,
+    env: &mut CompileEnv,
 ) -> Option<String> {
     match expr {
         Expr::Var(vn) => match vars.get(vn) {

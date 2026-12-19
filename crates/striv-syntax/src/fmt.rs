@@ -705,6 +705,11 @@ pub fn format_expr(expr: &Expr) -> String {
         Expr::Tuple(items) => format!("({})", format_args(items)),
         Expr::TupleIndex { tuple, idx } => format!("{}.{}", format_expr(tuple), idx),
         Expr::Index { var, index } => format!("{}[{}]", var, format_expr(index)),
+        Expr::ChainMethodCall {
+            receiver,
+            method,
+            args,
+        } => format!("{}.{}({})", format_expr(receiver), method, format_args(args)),
         Expr::StrInterp(parts) => {
             let mut s = String::from("\"");
             for p in parts {

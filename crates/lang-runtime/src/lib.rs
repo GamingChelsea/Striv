@@ -579,6 +579,21 @@ pub extern "C" fn striv_vec_len(v_ptr: *const Vec<i64>) -> i64 {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn striv_vec_pop(v_ptr: *mut Vec<i64>) -> i64 {
+    unsafe { (*v_ptr).pop().unwrap_or(0) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn striv_vec_is_empty(v_ptr: *const Vec<i64>) -> i64 {
+    unsafe { (*v_ptr).is_empty() as i64 }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn striv_vec_clear(v_ptr: *mut Vec<i64>) {
+    unsafe { (*v_ptr).clear() };
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn striv_vec_free(v_ptr: *mut Vec<i64>) {
     if !v_ptr.is_null() {
         unsafe {
