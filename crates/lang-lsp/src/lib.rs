@@ -1,3 +1,5 @@
+mod semantic_tokens;
+
 use std::collections::HashMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use striv_syntax::Parser;
@@ -289,6 +291,16 @@ impl LanguageServer for StrivLsp {
                     retrigger_characters: Some(vec![",".to_string()]),
                     ..Default::default()
                 }),
+                semantic_tokens_provider: Some(
+                    SemanticTokensServerCapabilities::SemanticTokensOptions(
+                        SemanticTokensOptions {
+                            legend: semantic_tokens::semantic_tokens_legend(),
+                            full: Some(SemanticTokensFullOptions::Bool(true)),
+                            range: Some(false),
+                            ..Default::default()
+                        },
+                    ),
+                ),
                 ..Default::default()
             },
             ..Default::default()
@@ -303,6 +315,21 @@ impl LanguageServer for StrivLsp {
 
     async fn shutdown(&self) -> Result<()> {
         Ok(())
+    }
+
+    async fn semantic_tokens_full(
+        &self,
+        params: SemanticTokensParams,
+    ) -> Result<Option<SemanticTokensResult>> {
+        let docs = self.documents.read().await;
+        let Some(src) = docs.get(&params.text_document.uri) else {
+            return Ok(None);
+        };
+        let data = semantic_tokens::compute_semantic_tokens(src);
+        Ok(Some(SemanticTokensResult::Tokens(SemanticTokens {
+            result_id: None,
+            data,
+        })))
     }
 
     async fn did_open(&self, params: DidOpenTextDocumentParams) {
@@ -2370,4 +2397,112 @@ fn find_def_in_source(uri: &Url, src: &str, name: &str) -> Option<Location> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::semantic_tokens::*;
+
+    fn decode_tokens<'a>(
+        src: &'a str,
+        tokens: &[tower_lsp::lsp_types::SemanticToken],
+    ) -> Vec<(u32, u32, &'a str, u32, u32)> {
+        let lines: Vec<&str> = src.lines().collect();
+        let mut out = Vec::new();
+        let mut line = 0u32;
+        let mut start = 0u32;
+        for t in tokens {
+            line += t.delta_line;
+            if t.delta_line == 0 {
+                start += t.delta_start;
+            } else {
+                start = t.delta_start;
+            }
+            let text = lines
+                .get(line as usize)
+                .map(|l| &l[start as usize..(start + t.length) as usize])
+                .unwrap_or("");
+            out.push((line, start, text, t.token_type, t.token_modifiers_bitset));
+        }
+        out
+    }
+
+    #[test]
+    fn legend_matches_spec() {
+        let legend = semantic_tokens_legend();
+        assert_eq!(legend.token_types.len(), 15);
+        assert_eq!(legend.token_modifiers.len(), 4);
+    }
+
+    #[test]
+    fn semantic_tokens_encoding_and_types() {
+        let src = r#"// header comment
+const GRAVITY: float = 9.81
+struct Pos {
+    x: float
+    y: float
+}
+fn step(dt: float, p: Pos) {
+    let mut next = p.x + GRAVITY * dt
+    let s = math::sin(next)
+    p.move_by(s)
+    query (pos: Pos, mut vel: Pos) {
+        pos.x = pos.x + vel.x
+    }
+}
+"#;
+        let tokens = compute_semantic_tokens(src);
+        assert!(!tokens.is_empty(), "semantic tokens should be non-empty");
+
+        let decoded = decode_tokens(src, &tokens);
+        // Verify sorted order
+        for w in decoded.windows(2) {
+            assert!(
+                (w[0].0, w[0].1) < (w[1].0, w[1].1),
+                "tokens must be strictly sorted: {:?} before {:?}",
+                w[0],
+                w[1]
+            );
+        }
+
+        let find = |text: &str| decoded.iter().find(|t| t.2 == text).copied();
+
+        let pos_struct = find("Pos").expect("Pos struct token");
+        assert_eq!(pos_struct.3, TOK_STRUCT);
+        assert_ne!(pos_struct.4 & MOD_DECLARATION, 0);
+
+        let step_fn = find("step").expect("step fn token");
+        assert_eq!(step_fn.3, TOK_FUNCTION);
+        assert_ne!(step_fn.4 & MOD_DECLARATION, 0);
+
+        let dt_param = find("dt").expect("dt param token");
+        assert_eq!(dt_param.3, TOK_PARAMETER);
+        assert_ne!(dt_param.4 & MOD_DECLARATION, 0);
+
+        let gravity_const = find("GRAVITY").expect("GRAVITY const token");
+        assert_eq!(gravity_const.3, TOK_VARIABLE);
+        assert_ne!(gravity_const.4 & MOD_READONLY, 0);
+
+        let math_ns = find("math").expect("math namespace token");
+        assert_eq!(math_ns.3, TOK_NAMESPACE);
+
+        let move_method = find("move_by").expect("move_by method token");
+        assert_eq!(move_method.3, TOK_METHOD);
+
+        let field_x = decoded
+            .iter()
+            .find(|t| t.2 == "x" && t.3 == TOK_PROPERTY)
+            .copied();
+        assert!(field_x.is_some(), "expected property token for p.x");
+
+        let query_pos = find("pos").expect("query binding pos token");
+        assert_eq!(query_pos.3, TOK_VARIABLE);
+        assert_ne!(query_pos.4 & MOD_DECLARATION, 0);
+        assert_ne!(query_pos.4 & MOD_READONLY, 0);
+
+        let query_vel = find("vel").expect("query binding vel token");
+        assert_eq!(query_vel.3, TOK_VARIABLE);
+        assert_ne!(query_vel.4 & MOD_DECLARATION, 0);
+        assert_ne!(query_vel.4 & MOD_MUTABLE, 0);
+    }
 }
