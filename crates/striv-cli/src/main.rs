@@ -191,7 +191,7 @@ fn main() {
                 total_compile += compile_dur;
 
                 for (name, test_fn) in tests {
-                    let _ = lang_runtime::take_assert_failed();
+                    lang_runtime::reset_assert_failed();
                     let t0 = Instant::now();
                     test_fn();
                     let dur = t0.elapsed();
@@ -201,8 +201,8 @@ fn main() {
                     } else {
                         name
                     };
-                    if lang_runtime::take_assert_failed() {
-                        println!("  FAIL  {} ({:?})", label, dur);
+                    if let Some(msg) = lang_runtime::take_assert_failed() {
+                        println!("  FAIL  {} ({:?}): {}", label, dur, msg);
                         total_failed += 1;
                     } else {
                         println!("  PASS  {} ({:?})", label, dur);
@@ -236,6 +236,7 @@ fn main() {
                 .expect("Please provide a file: striv dev src/main.strv");
 
             ensure_project_bridge(std::path::Path::new(path));
+            lang_runtime::set_live_reload_enabled(true);
             lang_runtime::start_tweak_server();
 
             let run_once = |p: &str| {
@@ -274,6 +275,7 @@ fn main() {
                 }
                 let mut jit = JitCompiler::new();
                 let ptr = jit.compile_program(&prog);
+                jit.publish_live_slots();
                 println!("[Striv] Compiled in {:?} -> running...", start.elapsed());
                 let main_fn: fn() -> i64 = unsafe { mem::transmute(ptr) };
                 let _ = main_fn();
@@ -307,23 +309,45 @@ fn main() {
                         last_mod = now_mod;
                         std::thread::sleep(std::time::Duration::from_millis(30));
                         let t0 = Instant::now();
-                        if let Ok(prog) = striv_syntax::load_program_with_imports(std::path::Path::new(&watch_path)) {
-                            let mut jit = Box::new(JitCompiler::new());
-                            let _ = jit.compile_program(&prog);
-                            let addr = |n: &str| jit.compiled_fns.get(n).map(|p| *p as usize).unwrap_or(0);
-                            if striv_jit::call_bridge_hot_swap(
-                                addr("on_winit_key"),
-                                addr("on_winit_mouse_btn"),
-                                addr("on_winit_mouse_move"),
-                                addr("on_winit_scroll"),
-                                addr("on_winit_redraw"),
-                            ) {
-                                Box::leak(jit);
-                                println!("[Striv Hot-Reload] Swapped live callbacks in {:?} (window kept alive!)", t0.elapsed());
+                        let p = std::path::Path::new(&watch_path);
+                        let prog = match striv_syntax::load_program_with_imports(p) {
+                            Ok(pr) => pr,
+                            Err(e) => {
+                                println!("[Striv] Load error: {}", e);
                                 continue;
                             }
+                        };
+                        let src = match fs::read_to_string(p) {
+                            Ok(s) => s,
+                            Err(e) => {
+                                println!("[Striv] Could not read '{}': {}", watch_path, e);
+                                continue;
+                            }
+                        };
+                        let dialect = striv_syntax::detect_dialect_for_path(p);
+                        let extra_tweaks: Vec<String> =
+                            prog.tweaks.iter().map(|(n, _)| n.clone()).collect();
+                        let errs = striv_syntax::check_diagnostics_with_dialect_and_tweaks(
+                            &src,
+                            dialect,
+                            &extra_tweaks,
+                        );
+                        if !errs.is_empty() {
+                            println!("[Striv] Waiting for fix: {}", errs[0].message);
+                            continue;
                         }
-                        lang_runtime::request_dev_reload();
+                        let mut jit = Box::new(JitCompiler::new());
+                        if let Err(e) = jit.try_compile_program(&prog) {
+                            println!("[Striv] Compile error: {}", e);
+                            continue;
+                        }
+                        let n = jit.publish_live_slots();
+                        Box::leak(jit);
+                        println!(
+                            "[Striv Hot-Reload] Live-updated {} functions in {:?}",
+                            n,
+                            t0.elapsed()
+                        );
                     }
                 }
             });
@@ -681,20 +705,18 @@ fn run_check(path: &std::path::Path) -> Result<(), usize> {
         }
     };
     let dialect = striv_syntax::detect_dialect_for_path(path);
-    let initial_errors = striv_syntax::check_diagnostics_with_dialect_and_tweaks(&src, dialect, &[]);
-    let errors = if !initial_errors.is_empty() {
-        initial_errors
-    } else {
-        let extra_tweaks: Vec<String> = striv_syntax::load_program_with_imports(path)
-            .ok()
-            .map(|prog| prog.tweaks.into_iter().map(|(k, _)| k).collect())
-            .unwrap_or_default();
-        if extra_tweaks.is_empty() {
-            initial_errors
-        } else {
-            striv_syntax::check_diagnostics_with_dialect_and_tweaks(&src, dialect, &extra_tweaks)
+    let extra_tweaks: Vec<String> = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(
+        || striv_syntax::load_program_with_imports(path),
+    )) {
+        Ok(Ok(prog)) => prog.tweaks.into_iter().map(|(k, _)| k).collect(),
+        Ok(Err(e)) => {
+            eprintln!("{}: error: {}", path.display(), e);
+            return Err(1);
         }
+        Err(_) => Vec::new(),
     };
+    let errors =
+        striv_syntax::check_diagnostics_with_dialect_and_tweaks(&src, dialect, &extra_tweaks);
     if errors.is_empty() {
         return Ok(());
     }
