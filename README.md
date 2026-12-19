@@ -1,44 +1,44 @@
 # Striv v1.6.0
 
-**Striv** ist eine speichersichere, JIT-kompilierte Systems- und Simulationssprache (Cranelift) **ohne Garbage Collector** und **ohne `'a`-Lifetimes**. Sie bietet umschaltbare **Rust- & Odin-Syntax**, ein integriertes **Archetype-ECS (StrivEcs 4.0)**, **Universal Bindgen 2.0** für Cargo-Crates und **Live-Reload** direkt aus der CLI.
+**Striv** is a memory-safe, JIT-compiled systems and simulation language (Cranelift) with **no garbage collector** and **no `'a` lifetime annotations**. It features switchable **Rust & Odin syntax**, a built-in **archetype ECS (StrivEcs 4.0)**, **Universal Bindgen 2.0** for Cargo crates, and **live reload** straight from the CLI.
 
-- **Dokumentation (Live):** https://gamingchelsea.github.io/Striv/
+- **Documentation (Live):** https://gamingchelsea.github.io/Striv/
 - **Releases & Downloads (`v1.6.0`):** https://github.com/GamingChelsea/Striv/releases/tag/v1.6.0
-- **English README:** [README.en.md](README.en.md)
+- **German README:** [README.de.md](README.de.md)
 
 ---
 
-## Was ist neu in v1.6.0
+## What's New in v1.6.0
 
 - **Universal Bindgen 2.0 (`striv-bindgen-2.0-v10`)**
-  - Verfolgt echte öffentliche Pfade (`pub mod` + `pub use` inkl. Glob-Re-Exports), statt blind `crate::Item` zu generieren.
-  - Filtert `#[cfg(feature = ...)]`, `#[doc(hidden)]`, `unsafe fn`, generische Funktionen/Methoden und generische/Lifetime-Structs sauber heraus.
-  - Unterstützt `String` / `&str` (`'s'`-ABI), `Option<...>` und `Result<...>` Rückgabewerte sowie `ArgKind::OwnedStr` und `Handle` / `HandleRef` ohne doppelte `RefCell`-Borrows.
-- **Universelle Live-Reload-Slots (`striv dev`)**
-  - Der alte `winit`-spezifische Hot-Swap-Workaround (`HOT_KEY_CB` … `striv_hot_swap_winit_callbacks`) wurde entfernt.
-  - `lang_runtime` stellt eine thread-sichere Slot-Tabelle (`set_live_reload_enabled`, `get_or_create_fn_slot`, `update_fn_slot`) bereit; `striv dev` kompiliert bei Änderungen mit `try_compile_program` und ruft `jit.publish_live_slots()` auf.
+  - Tracks real public access paths (`pub mod` + `pub use` including glob re-exports) instead of emitting blind `crate::Item` references.
+  - Filters out `#[cfg(feature = ...)]`, `#[doc(hidden)]`, `unsafe fn`, generic functions/methods, and generic/lifetime structs.
+  - Supports `String` / `&str` (`'s'` ABI), `Option<...>`, and `Result<...>` return types plus `ArgKind::OwnedStr` and safe `Handle` / `HandleRef` borrowing without double `RefCell` borrows.
+- **Universal Live-Reload Slots (`striv dev`)**
+  - Removed the `winit`-specific hot-swap workaround (`HOT_KEY_CB` … `striv_hot_swap_winit_callbacks`).
+  - `lang_runtime` exposes a thread-safe function slot table (`set_live_reload_enabled`, `get_or_create_fn_slot`, `update_fn_slot`); `striv dev` compiles edits via `try_compile_program` and calls `jit.publish_live_slots()`.
 - **LSP Semantic Highlighting**
-  - Vollständige Unterstützung für `textDocument/semanticTokens/full` (15 Token-Typen, 4 Modifikatoren) in VS Code und Zed.
-  - Autocomplete für `query`-Bindings (`fl.`, `con.`), Crate-Namespaces (`glam::`, `wgpu::`, `egui::`) und automatische `&` / `&mut` / `^`-Vorschläge bei Borrow-Parametern.
-- **Sprach- & CLI-Verbesserungen**
-  - Verkettete Methodenaufrufe (`s.trim().to_lower()`).
-  - `ecs.set(ent, var)` akzeptiert Struct-Variablen und Struct-Literale.
-  - Erweiterte `str`- & `Vec`-Methoden (`to_lower`, `to_upper`, `ends_with`, `len`, `is_empty`, `pop`, `clear`).
-  - `assert(cond)` und `assert_eq(a, b)` mit sauberer Fehlererfassung für `striv test`.
-  - `striv check <file>` lädt Imports & `tweak`-Globals vor der Diagnose (`OK: ...`, Exit 0/1).
-  - Rekursives `striv test <file_or_dir>` führt alle `fn test_*()` via JIT aus.
+  - Full `textDocument/semanticTokens/full` support (15 token types, 4 modifiers) for VS Code and Zed.
+  - Autocomplete for `query` bindings (`fl.`, `con.`), crate namespaces (`glam::`, `wgpu::`, `egui::`), and automatic `&` / `&mut` / `^` suggestions for borrowed parameters.
+- **Language & CLI Ergonomics**
+  - Chained method call syntax (`s.trim().to_lower()`).
+  - `ecs.set(ent, var)` now accepts struct variables as well as struct literals.
+  - Additional core `str` & `Vec` methods (`to_lower`, `to_upper`, `ends_with`, `len`, `is_empty`, `pop`, `clear`).
+  - `assert(cond)` and `assert_eq(a, b)` built-ins with clean failure reporting for `striv test`.
+  - `striv check <file>` loads imports and `tweak` globals before running diagnostics (`OK: ...`, exit 0/1).
+  - Recursive `striv test <file_or_dir>` discovers and runs all `fn test_*()` functions via JIT.
 
 ---
 
 ## Quickstart
 
 ```bash
-striv new mein_projekt
-cd mein_projekt
+striv new my_app
+cd my_app
 striv run src/main.strv
 ```
 
-### Beispiel (Rust-Stil)
+### Example (Rust Style)
 
 ```striv
 struct Ship {
@@ -78,12 +78,12 @@ fn main() {
 }
 ```
 
-### Cargo-Crates (`striv.toml`)
+### Cargo Crates (`striv.toml`)
 
 ```toml
 [package]
-name = "mein_projekt"
-syntax = "rust" # oder "odin"
+name = "my_app"
+syntax = "rust" # or "odin"
 
 [dependencies]
 glam = "0.34"
@@ -92,33 +92,33 @@ egui = "0.37"
 winit = "0.30"
 ```
 
-Beim Start von `striv run` / `striv dev` / `striv sync` erzeugt **Bindgen 2.0** automatisch `.striv-host/striv_host_bridge.dll` sowie `striv_bridge_meta.json` für den LSP.
+When you run `striv run`, `striv dev`, or `striv sync`, **Bindgen 2.0** automatically generates `.striv-host/striv_host_bridge.dll` and `striv_bridge_meta.json` for the LSP.
 
 ---
 
-## CLI-Referenz
+## CLI Reference
 
-| Befehl | Beschreibung |
+| Command | Description |
 | :--- | :--- |
-| `striv new <name>` | Erstellt ein neues Projekt mit `striv.toml`, `src/main.strv` und Beispiel-Test. |
-| `striv run <file>` | Kompiliert und startet eine `.strv`-Datei per Cranelift-JIT. |
-| `striv dev <file>` | Watcher + Live-Tweak-Dashboard (`http://localhost:4040`) + universelle Live-Reload-Slots. |
-| `striv check <file>` | Prüft Syntax & Typen inkl. aller importierten Module und `tweak`-Globals (Exit 0/1). |
-| `striv test <file_or_dir>` | Sucht rekursiv `fn test_*()`-Funktionen, führt sie im JIT aus und wertet `assert`/`assert_eq` aus. |
-| `striv fmt <file>` | Formatiert `.strv`-Dateien im konfigurierten Dialekt (`rust` / `odin`). |
-| `striv sync` | Scannt `striv.toml` und baut die Cargo-Crate-Bridge + LSP-Metadaten neu. |
-| `striv lsp` | Startet den Language Server (Semantic Tokens, Hover, Completion, Diagnostics). |
-| `striv build <file>` | Erzeugt ein Release-Build. |
+| `striv new <name>` | Scaffolds a new project with `striv.toml`, `src/main.strv`, and a sample test. |
+| `striv run <file>` | Compiles and runs a `.strv` file with the Cranelift JIT. |
+| `striv dev <file>` | File watcher + live tweak dashboard (`http://localhost:4040`) + universal live-reload slots. |
+| `striv check <file>` | Checks syntax and types including imported modules and `tweak` globals (exit 0/1). |
+| `striv test <file_or_dir>` | Recursively runs all `fn test_*()` functions via JIT and checks `assert`/`assert_eq`. |
+| `striv fmt <file>` | Formats `.strv` files in the configured dialect (`rust` / `odin`). |
+| `striv sync` | Scans `striv.toml` and rebuilds the Cargo crate bridge + LSP metadata. |
+| `striv lsp` | Starts the Language Server (semantic tokens, hover, completion, diagnostics). |
+| `striv build <file>` | Produces a release build. |
 
 ---
 
 ## Installation (v1.6.0)
 
-1. **`striv.exe`** aus den [GitHub Releases](https://github.com/GamingChelsea/Striv/releases/tag/v1.6.0) herunterladen und in deinen `PATH` legen.
-2. **VS Code:** `striv-vscode-ext.zip` entpacken oder installieren (Semantic Highlighting + LSP).
-3. **Zed:** `striv-zed-ext.zip` als Extension installieren (`tree-sitter-rust` Grammar + `striv lsp`).
+1. Download **`striv.exe`** from [GitHub Releases](https://github.com/GamingChelsea/Striv/releases/tag/v1.6.0) and add it to your `PATH`.
+2. **VS Code:** Install `striv-vscode-ext.zip` (semantic highlighting + LSP).
+3. **Zed:** Install `striv-zed-ext.zip` (`tree-sitter-rust` grammar + `striv lsp`).
 
-### Aus dem Quellcode bauen
+### Build from Source
 
 ```bash
 git clone https://github.com/GamingChelsea/Striv.git
@@ -126,4 +126,4 @@ cd Striv
 cargo build --release -p striv-cli
 ```
 
-Das Binary liegt unter `target/release/striv-cli.exe` (Windows) bzw. `target/release/striv-cli`.
+The binary is placed at `target/release/striv-cli.exe` (Windows) or `target/release/striv-cli`.
