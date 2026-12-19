@@ -1037,20 +1037,40 @@ pub extern "C" fn striv_tuple_buf_ptr() -> *mut u64 {
     TUPLE_BUF.with(|b| b.get() as *mut u64)
 }
 
-thread_local! {
-    static ASSERT_FAILED: Cell<bool> = const { Cell::new(false) };
+static ASSERT_FAILED: OnceLock<Mutex<Option<String>>> = OnceLock::new();
+
+fn assert_state() -> &'static Mutex<Option<String>> {
+    ASSERT_FAILED.get_or_init(|| Mutex::new(None))
+}
+
+pub fn reset_assert_failed() {
+    *assert_state().lock().unwrap() = None;
+}
+
+pub fn take_assert_failed() -> Option<String> {
+    assert_state().lock().unwrap().take()
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn striv_assert(cond: i64) -> i64 {
     if cond == 0 {
-        ASSERT_FAILED.with(|f| f.set(true));
+        let mut st = assert_state().lock().unwrap();
+        if st.is_none() {
+            *st = Some("assertion failed".to_string());
+        }
     }
     0
 }
 
-pub fn take_assert_failed() -> bool {
-    ASSERT_FAILED.with(|f| f.replace(false))
+#[unsafe(no_mangle)]
+pub extern "C" fn striv_assert_eq_i64(a: i64, b: i64) -> i64 {
+    if a != b {
+        let mut st = assert_state().lock().unwrap();
+        if st.is_none() {
+            *st = Some(format!("assertion failed: left == right ({} != {})", a, b));
+        }
+    }
+    0
 }
 
 pub fn block_on_async<F: std::future::Future>(f: F) -> F::Output {
@@ -1220,4 +1240,43 @@ pub extern "C" fn striv_atanh(x: f64) -> f64 {
 #[unsafe(no_mangle)]
 pub extern "C" fn striv_rem_euclid(a: f64, b: f64) -> f64 {
     a.rem_euclid(b)
+}
+
+// =========================================================================
+// Universal Live-Reload Trampoline Table
+// =========================================================================
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicUsize};
+
+static LIVE_RELOAD_ENABLED: AtomicBool = AtomicBool::new(false);
+static FN_SLOTS: OnceLock<Mutex<HashMap<String, &'static AtomicUsize>>> = OnceLock::new();
+
+fn fn_slots() -> &'static Mutex<HashMap<String, &'static AtomicUsize>> {
+    FN_SLOTS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+pub fn set_live_reload_enabled(enabled: bool) {
+    LIVE_RELOAD_ENABLED.store(enabled, Ordering::Release);
+}
+
+pub fn is_live_reload_enabled() -> bool {
+    LIVE_RELOAD_ENABLED.load(Ordering::Acquire)
+}
+
+pub fn get_or_create_fn_slot(name: &str) -> *const AtomicUsize {
+    let mut map = fn_slots().lock().unwrap();
+    if let Some(slot) = map.get(name) {
+        return *slot as *const AtomicUsize;
+    }
+    let leaked: &'static AtomicUsize = Box::leak(Box::new(AtomicUsize::new(0)));
+    map.insert(name.to_string(), leaked);
+    leaked as *const AtomicUsize
+}
+
+pub fn update_fn_slot(name: &str, addr: usize) {
+    let ptr = get_or_create_fn_slot(name);
+    unsafe {
+        (*ptr).store(addr, Ordering::Release);
+    }
 }

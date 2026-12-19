@@ -286,6 +286,7 @@ struct CompileEnv<'a> {
     str_eq_ref: cranelift::codegen::ir::FuncRef,
     bytes_clone_ref: cranelift::codegen::ir::FuncRef,
     vec_clone_ref: cranelift::codegen::ir::FuncRef,
+    #[allow(dead_code)]
     svec_clone_ref: cranelift::codegen::ir::FuncRef,
     str_to_cstr_ref: cranelift::codegen::ir::FuncRef,
     tweak_get_str_ref: cranelift::codegen::ir::FuncRef,
@@ -583,6 +584,10 @@ impl JitCompiler {
             lang_runtime::striv_shared_free as *const u8,
         );
         builder.symbol("striv_assert", lang_runtime::striv_assert as *const u8);
+        builder.symbol(
+            "striv_assert_eq_i64",
+            lang_runtime::striv_assert_eq_i64 as *const u8,
+        );
         builder.symbol("striv_sin", lang_runtime::striv_sin as *const u8);
         builder.symbol("striv_cos", lang_runtime::striv_cos as *const u8);
         builder.symbol("striv_tan", lang_runtime::striv_tan as *const u8);
@@ -676,6 +681,15 @@ impl JitCompiler {
                 "Internal compiler error".to_string()
             }
         })
+    }
+
+    pub fn publish_live_slots(&self) -> usize {
+        let mut count = 0;
+        for (name, &ptr) in &self.compiled_fns {
+            lang_runtime::update_fn_slot(name, ptr as usize);
+            count += 1;
+        }
+        count
     }
 
     pub fn compile_program(&mut self, prog: &Program) -> *const u8 {
@@ -1040,6 +1054,14 @@ impl JitCompiler {
         let assert_id = self
             .module
             .declare_function("striv_assert", Linkage::Import, &sig_tweak_str)
+            .unwrap();
+        let mut sig_assert_eq = self.module.make_signature();
+        sig_assert_eq.params.push(AbiParam::new(int_ty));
+        sig_assert_eq.params.push(AbiParam::new(int_ty));
+        sig_assert_eq.returns.push(AbiParam::new(int_ty));
+        let assert_eq_id = self
+            .module
+            .declare_function("striv_assert_eq_i64", Linkage::Import, &sig_assert_eq)
             .unwrap();
         let mut sig_f1 = self.module.make_signature();
         sig_f1.params.push(AbiParam::new(types::F64));
@@ -1503,6 +1525,14 @@ impl JitCompiler {
                 }
                 let assert_ref = self.module.declare_func_in_func(assert_id, builder.func);
                 funcs_map.insert("assert".to_string(), (assert_ref, vec![("int".into(), false)]));
+                let assert_eq_ref = self.module.declare_func_in_func(assert_eq_id, builder.func);
+                funcs_map.insert(
+                    "assert_eq".to_string(),
+                    (
+                        assert_eq_ref,
+                        vec![("int".into(), false), ("int".into(), false)],
+                    ),
+                );
                 let sin_ref = self.module.declare_func_in_func(sin_id, builder.func);
                 funcs_map.insert("sin".to_string(), (sin_ref, vec![("float".into(), false)]));
                 let cos_ref = self.module.declare_func_in_func(cos_id, builder.func);
@@ -2561,7 +2591,7 @@ fn compile_method_call(
                 let mask = builder
                     .ins()
                     .load(env.int_ty, MemFlagsData::new(), base_ptr, 0);
-                let b = builder.ins().icmp_imm(IntCC::NotEqual, mask, 0);
+                let b = builder.ins().icmp_imm_s(IntCC::NotEqual, mask, 0);
                 builder.ins().uextend(env.int_ty, b)
             }
             "clear_dirty" => {
@@ -3616,7 +3646,7 @@ fn compile_stmt_with_rest(
             }
         }
         Stmt::FieldAssign { var, field, value } => {
-            let mut val = compile_expr(value, builder, vars, env);
+            let val = compile_expr(value, builder, vars, env);
             match vars.get(var).cloned() {
                 Some(VarInfo::Tuple { slot, is_mut, .. }) => {
                     assert!(is_mut, "Error: tuple '{}' is not `mut`!", var);
@@ -3646,7 +3676,7 @@ fn compile_stmt_with_rest(
                                 builder.ins().icmp(IntCC::NotEqual, old_v, val)
                             };
                             let mask = builder.ins().load(env.int_ty, MemFlagsData::new(), base, 0);
-                            let new_mask = builder.ins().bor_imm(mask, (1u64 << fi) as i64);
+                            let new_mask = builder.ins().bor_imm_s(mask, (1u64 << fi) as i64);
                             let updated = builder.ins().select(changed, new_mask, mask);
                             builder.ins().store(MemFlagsData::new(), updated, base, 0);
                         }
@@ -3673,7 +3703,7 @@ fn compile_stmt_with_rest(
                                 builder.ins().icmp(IntCC::NotEqual, old_v, val)
                             };
                             let mask = builder.ins().load(env.int_ty, MemFlagsData::new(), addr, 0);
-                            let new_mask = builder.ins().bor_imm(mask, (1u64 << fi) as i64);
+                            let new_mask = builder.ins().bor_imm_s(mask, (1u64 << fi) as i64);
                             let updated = builder.ins().select(changed, new_mask, mask);
                             builder.ins().store(MemFlagsData::new(), updated, addr, 0);
                         }
@@ -4925,7 +4955,7 @@ fn compile_expr(
                 slot, struct_name, ..
             }) => {
                 let def = env.structs.get(struct_name).unwrap();
-                let ty = if field_is_float(def, field) {
+                let _ty = if field_is_float(def, field) {
                     types::F64
                 } else {
                     env.int_ty

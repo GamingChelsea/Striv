@@ -1805,7 +1805,32 @@ impl Parser {
                         }
                     } else if self.peek() == Some(&Token::LParen) {
                         let args = self.parse_args();
-                        if self.peek() == Some(&Token::Question) {
+                        if self.peek() == Some(&Token::Dot) {
+                            let mut expr = Expr::MethodCall {
+                                receiver: name,
+                                method: member,
+                                args,
+                            };
+                            while self.peek() == Some(&Token::Dot) {
+                                self.next(); // `.`
+                                let next_member = match self.next() {
+                                    Some(Token::Ident(m)) => m,
+                                    Some(Token::Spawn) => "spawn".to_string(),
+                                    _ => panic!("Member name expected after `.`"),
+                                };
+                                let next_args = self.parse_args();
+                                expr = Expr::ChainMethodCall {
+                                    receiver: Box::new(expr),
+                                    method: next_member,
+                                    args: next_args,
+                                };
+                            }
+                            if self.peek() == Some(&Token::Question) {
+                                self.next();
+                                expr = Expr::Try(Box::new(expr));
+                            }
+                            Stmt::Expr(expr)
+                        } else if self.peek() == Some(&Token::Question) {
                             self.next();
                             Stmt::Expr(Expr::Try(Box::new(Expr::MethodCall {
                                 receiver: name,
@@ -2113,7 +2138,22 @@ impl Parser {
                 if !rest.is_empty() || parts.is_empty() {
                     parts.push(StringPart::Literal(rest.to_string()));
                 }
-                Expr::StrInterp(parts)
+                let mut expr = Expr::StrInterp(parts);
+                while self.peek() == Some(&Token::Dot) {
+                    self.next(); // `.`
+                    let next_member = match self.next() {
+                        Some(Token::Ident(m)) => m,
+                        Some(Token::Spawn) => "spawn".to_string(),
+                        _ => panic!("Member name expected after `.`"),
+                    };
+                    let next_args = self.parse_args();
+                    expr = Expr::ChainMethodCall {
+                        receiver: Box::new(expr),
+                        method: next_member,
+                        args: next_args,
+                    };
+                }
+                expr
             }
             Some(Token::Ident(n)) => {
                 if self.peek() == Some(&Token::ColonColon) {
@@ -2576,11 +2616,6 @@ fn check_stmts_mut(
                     mut_vars.insert(v.clone(), *is_mut);
                 }
                 check_stmts_mut(src, body, mut_vars, errors);
-            }
-            Stmt::Match { arms, .. } => {
-                for (_, body) in arms {
-                    check_stmts_mut(src, body, mut_vars, errors);
-                }
             }
             Stmt::ForRange { var, body, .. } => {
                 mut_vars.insert(var.clone(), false);
