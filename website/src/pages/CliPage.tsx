@@ -1,84 +1,80 @@
-import { CodeBlock } from '../components/CodeBlock'
-import { DialectMode, LangMode, ThemeMode, tr } from '../types/docs'
+import { LangMode, tr } from '../types/docs'
 
-interface CliPageProps {
-  dialect: DialectMode
-  theme: ThemeMode
+interface Props {
   lang: LangMode
+  isDark: boolean
 }
 
-export function CliPage({ dialect, theme, lang }: CliPageProps) {
-  const isDark = theme === 'dark'
+export function CliPage({ lang, isDark }: Props) {
+  const card = isDark ? 'border-zinc-800 bg-zinc-900/60' : 'border-zinc-200 bg-white'
   const muted = isDark ? 'text-zinc-400' : 'text-zinc-600'
 
-  const cmds = [
-    ['striv run <file.strv>', tr(lang, 'Syncs striv.toml crates, JIT-compiles, and runs immediately', 'Synchronisiert striv.toml-Crates, kompiliert per JIT und startet sofort')],
-    ['striv dev <file.strv>', tr(lang, 'Live watcher with zero-restart wgpu/winit callback hot-reload', 'Live-Watcher mit Zero-Restart wgpu/winit Callback-Hot-Reload')],
-    ['striv fmt <file.strv>', tr(lang, 'Formats source according to striv.toml (syntax & braces)', 'Formatiert Code gemäß striv.toml (syntax & braces)')],
-    ['striv new <name> [--rust|--odin]', tr(lang, 'Scaffolds a new Striv project with striv.toml', 'Erstellt ein neues Striv-Projekt mit striv.toml')],
-    ['striv sync', tr(lang, 'Builds the .striv-host native bridge from striv.toml', 'Baut die native .striv-host-Bridge aus striv.toml')],
-    ['striv lsp', tr(lang, 'Starts the Language Server (glam:: autocomplete, auto-&, hover)', 'Startet den Language Server (glam:: Autocomplete, Auto-&, Hover)')],
-  ]
-
   return (
-    <div className="space-y-12 py-8">
-      <section className="space-y-4">
-        <h1 className="text-3xl font-bold tracking-tight">
-          {tr(lang, 'CLI & Configuration', 'CLI & Konfiguration')}
-        </h1>
-        <p className={`text-sm ${muted}`}>
+    <div className="space-y-8 py-6">
+      <header className="space-y-2">
+        <h1 className="text-3xl font-bold tracking-tight">CLI & Config (v1.6.0)</h1>
+        <p className={muted}>
           {tr(
             lang,
-            'Everything runs from a single striv.exe binary. Place it on your PATH so VS Code and Zed can launch striv lsp automatically.',
-            'Alles läuft über eine einzige striv.exe. Lege sie in deinen PATH, damit VS Code und Zed striv lsp automatisch starten können.',
+            'Alle Befehle der Striv-CLI sowie die Projektkonfiguration über striv.toml.',
+            'All Striv CLI commands and project configuration via striv.toml.',
           )}
         </p>
+      </header>
 
-        <div className={`overflow-hidden rounded-xl border ${isDark ? 'border-zinc-800' : 'border-zinc-200'}`}>
+      <section className={`rounded-xl border p-5 space-y-3 ${card}`}>
+        <h2 className="text-lg font-semibold">Befehle</h2>
+        <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
-            <thead className={isDark ? 'bg-zinc-900 text-zinc-300' : 'bg-zinc-100 text-zinc-700'}>
-              <tr>
-                <th className="px-4 py-3 font-semibold">{tr(lang, 'Command', 'Befehl')}</th>
-                <th className="px-4 py-3 font-semibold">{tr(lang, 'Description', 'Beschreibung')}</th>
+            <thead className={muted}>
+              <tr className={`border-b ${isDark ? 'border-zinc-800' : 'border-zinc-200'}`}>
+                <th className="py-2 pr-4">Befehl</th>
+                <th className="py-2">Zweck</th>
               </tr>
             </thead>
-            <tbody className={isDark ? 'divide-y divide-zinc-800 bg-zinc-950' : 'divide-y divide-zinc-200 bg-white'}>
-              {cmds.map(([cmd, desc]) => (
-                <tr key={cmd}>
-                  <td className="px-4 py-3 font-mono text-xs font-medium text-emerald-500">{cmd}</td>
-                  <td className={`px-4 py-3 ${muted}`}>{desc}</td>
-                </tr>
-              ))}
+            <tbody className="font-mono text-xs">
+              <tr className={`border-b ${isDark ? 'border-zinc-800/60' : 'border-zinc-200/60'}`}>
+                <td className="py-2 pr-4 text-emerald-500">striv new &lt;name&gt;</td>
+                <td className={`py-2 font-sans ${muted}`}>Neues Projekt inkl. <code>striv.toml</code> und Beispiel-Test.</td>
+              </tr>
+              <tr className={`border-b ${isDark ? 'border-zinc-800/60' : 'border-zinc-200/60'}`}>
+                <td className="py-2 pr-4 text-emerald-500">striv run &lt;file&gt;</td>
+                <td className={`py-2 font-sans ${muted}`}>Kompiliert &amp; startet per Cranelift-JIT.</td>
+              </tr>
+              <tr className={`border-b ${isDark ? 'border-zinc-800/60' : 'border-zinc-200/60'}`}>
+                <td className="py-2 pr-4 text-emerald-500">striv dev &lt;file&gt;</td>
+                <td className={`py-2 font-sans ${muted}`}>Watcher, Live-Tweak-Dashboard (:4040) und universelle Live-Reload-Slots.</td>
+              </tr>
+              <tr className={`border-b ${isDark ? 'border-zinc-800/60' : 'border-zinc-200/60'}`}>
+                <td className="py-2 pr-4 text-emerald-500">striv check &lt;file&gt;</td>
+                <td className={`py-2 font-sans ${muted}`}>Import- &amp; Tweak-aware Syntax-/Typprüfung (Exit 0/1).</td>
+              </tr>
+              <tr className={`border-b ${isDark ? 'border-zinc-800/60' : 'border-zinc-200/60'}`}>
+                <td className="py-2 pr-4 text-emerald-500">striv test &lt;file_or_dir&gt;</td>
+                <td className={`py-2 font-sans ${muted}`}>Rekursiver JIT-Test-Runner für <code>fn test_*()</code> mit <code>assert_eq</code>.</td>
+              </tr>
+              <tr className={`border-b ${isDark ? 'border-zinc-800/60' : 'border-zinc-200/60'}`}>
+                <td className="py-2 pr-4 text-emerald-500">striv fmt &lt;file&gt;</td>
+                <td className={`py-2 font-sans ${muted}`}>Formatter für Rust- und Odin-Dialekt.</td>
+              </tr>
+              <tr>
+                <td className="py-2 pr-4 text-emerald-500">striv sync / lsp / build</td>
+                <td className={`py-2 font-sans ${muted}`}>Bridge neu bauen / Language Server starten / Release-Build.</td>
+              </tr>
             </tbody>
           </table>
         </div>
       </section>
 
-      <section className="space-y-4">
-        <h2 className="text-2xl font-bold tracking-tight">striv.toml</h2>
+      <section className={`rounded-xl border p-5 space-y-3 ${card}`}>
+        <h2 className="text-lg font-semibold">Editor-Extensions (v1.6.0)</h2>
         <p className={`text-sm ${muted}`}>
           {tr(
             lang,
-            'Configure dialect (rust or odin), brace style (same_line or next_line) for striv fmt, and Rust crate dependencies.',
-            'Konfiguriere Dialekt (rust oder odin), Klammerstil (same_line oder next_line) für striv fmt und Rust-Crate-Dependencies.',
+            'Sowohl VS Code als auch Zed nutzen striv lsp mit vollständigem Semantic Highlighting (15 Token-Typen, 4 Modifikatoren) und Autocomplete für query-Bindings und Crate-Namespaces.',
+            'Both VS Code and Zed use striv lsp with full semantic highlighting (15 token types, 4 modifiers) and autocomplete for query bindings and crate namespaces.',
           )}
         </p>
-        <CodeBlock
-          dialect={dialect}
-          theme={theme}
-          filename="striv.toml"
-          code={`[package]
-name = "space_sim"
-version = "0.2.0"
-syntax = "rust"        # "rust" | "odin"
-braces = "same_line"   # "same_line" | "next_line"
-
-[dependencies]
-glam = "0.34.3"
-wgpu = "30.0.2"
-winit = "0.30.13"
-egui = { version = "0.37.0", features = ["default_fonts"] }`}
-        />
       </section>
     </div>
   )

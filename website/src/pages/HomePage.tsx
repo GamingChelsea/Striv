@@ -1,203 +1,171 @@
-import { ArrowRight, Cpu, Layers, Package, Zap } from 'lucide-react'
-import { CodeBlock } from '../components/CodeBlock'
-import { DialectMode, LangMode, ThemeMode, tr } from '../types/docs'
+import { ArrowRight, Download, Cpu, Layers, Zap, Terminal } from 'lucide-react'
+import { DialectMode, LangMode, tr } from '../types/docs'
 
-interface HomePageProps {
+interface Props {
   dialect: DialectMode
-  theme: ThemeMode
   lang: LangMode
-  onNavigate: (page: 'home' | 'docs' | 'ecs' | 'cli') => void
+  isDark: boolean
+  onNavigate: (page: 'docs' | 'ecs' | 'ref' | 'cli') => void
 }
 
-export function HomePage({ dialect, theme, lang, onNavigate }: HomePageProps) {
-  const isDark = theme === 'dark'
-  const cardCls = isDark
-    ? 'border-zinc-800 bg-zinc-900/60 hover:border-zinc-700'
-    : 'border-zinc-200 bg-white hover:border-zinc-300'
-  const mutedCls = isDark ? 'text-zinc-400' : 'text-zinc-600'
+export function HomePage({ dialect, lang, isDark, onNavigate }: Props) {
+  const card = isDark ? 'border-zinc-800 bg-zinc-900/60' : 'border-zinc-200 bg-white'
+  const muted = isDark ? 'text-zinc-400' : 'text-zinc-600'
 
-  const pillars = [
-    {
-      icon: Zap,
-      title: tr(lang, 'No GC, No Lifetimes', 'Kein GC, keine Lifetimes'),
-      desc: tr(
-        lang,
-        '&T / &mut T borrows checked statically. Every { ... } block frees local strings and vecs at }.',
-        '&T / &mut T Borrows werden statisch geprüft. Jeder { ... }-Block gibt Strings & Vecs bei } frei.',
-      ),
-    },
-    {
-      icon: Layers,
-      title: 'StrivEcs 4.0',
-      desc: tr(
-        lang,
-        'True Archetype ECS (ArchetypeTable) with query caching, typed relationships, and lifecycle events.',
-        'Echtes Archetype-ECS (ArchetypeTable) mit Query-Caching, Beziehungen und Lifecycle-Events.',
-      ),
-    },
-    {
-      icon: Package,
-      title: tr(lang, 'Rust Crates via Bindgen 2.0', 'Rust Crates via Bindgen 2.0'),
-      desc: tr(
-        lang,
-        'Add glam, wgpu, winit, or egui to striv.toml and call them directly with autocomplete.',
-        'glam, wgpu, winit oder egui in striv.toml eintragen und direkt mit Autocomplete aufrufen.',
-      ),
-    },
-    {
-      icon: Cpu,
-      title: tr(lang, 'Zero-Restart Hot-Reload', 'Zero-Restart Hot-Reload'),
-      desc: tr(
-        lang,
-        'striv dev re-JITs on save and atomically swaps live wgpu/winit callbacks in ~116 ms.',
-        'striv dev kompiliert beim Speichern neu und tauscht laufende wgpu/winit-Callbacks in ~116 ms.',
-      ),
-    },
-  ]
+  const sampleRust = `struct Ship {
+    x: float = 0.0,
+    vx: float = 25.0,
+}
 
-  const benchmarks = [
-    { name: 'space_sim (wgpu + egui + glam)', jit: '116 ms', exec: '60+ FPS', note: tr(lang, 'Live callback hot-reload (window stays open)', 'Live Callback Hot-Reload (Fenster bleibt offen)'), pct: 75 },
-    { name: 'borrow_demo.strv (glam::)', jit: '17.3 ms', exec: '275 µs', note: tr(lang, '&T / &mut T borrows + Rust glam crate', '&T / &mut T Borrows + Rust glam Crate'), pct: 25 },
-    { name: 'comprehensive_suite.strv', jit: '8.58 ms', exec: '1.37 ms', note: tr(lang, '12 tests: generics, structs, enums, units', '12 Tests: Generics, Structs, Enums, Units'), pct: 18 },
-    { name: 'ecs_and_rust_test.strv', jit: '2.93 ms', exec: '1.55 ms', note: tr(lang, 'StrivEcs 4.0 parallel query (1,000 entities)', 'StrivEcs 4.0 Parallel-Query (1.000 Entities)'), pct: 12 },
-  ]
-
-  return (
-    <div className="space-y-16 py-8">
-      {/* Hero */}
-      <section className="grid gap-10 lg:grid-cols-2 lg:items-center">
-        <div className="space-y-5">
-          <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-500">
-            Cranelift JIT · StrivEcs 4.0 · Bindgen 2.0
-          </div>
-          <h1 className="text-4xl font-bold tracking-tight sm:text-5xl">
-            {tr(
-              lang,
-              'Systems & Game Code without GC or Lifetimes.',
-              'System- & Game-Code ohne GC und Lifetimes.',
-            )}
-          </h1>
-          <p className={`text-base leading-relaxed sm:text-lg ${mutedCls}`}>
-            {tr(
-              lang,
-              'Striv compiles to native x86_64 in milliseconds, embeds an Archetype ECS, and lets you call Rust crates like wgpu, winit, egui, and glam directly.',
-              'Striv kompiliert in Millisekunden zu nativem x86_64, bringt ein echtes Archetype-ECS mit und bindet Rust-Crates wie wgpu, winit, egui und glam direkt an.',
-            )}
-          </p>
-          <div className="flex flex-wrap gap-3 pt-1">
-            <button
-              onClick={() => onNavigate('docs')}
-              className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500"
-            >
-              {tr(lang, 'Read Docs', 'Docs lesen')}
-              <ArrowRight className="h-4 w-4" />
-            </button>
-            <button
-              onClick={() => onNavigate('ecs')}
-              className={`rounded-lg border px-4 py-2.5 text-sm font-semibold ${cardCls}`}
-            >
-              StrivEcs 4.0
-            </button>
-            <a
-              href="https://github.com/GamingChelsea/Striv/releases/tag/v1.5.5"
-              target="_blank"
-              rel="noreferrer"
-              className={`rounded-lg border px-4 py-2.5 text-sm font-semibold ${cardCls}`}
-            >
-              Download v1.5.5
-            </a>
-          </div>
-        </div>
-
-        <div>
-          <CodeBlock
-            dialect={dialect}
-            theme={theme}
-            filename="hello_glam.strv"
-            code={`fn zoom(c: &mut Cam, factor: float) {
-    c.dist = c.dist * factor
+fn step(s: &mut Ship, dt: float) {
+    s.x = s.x + s.vx * dt
 }
 
 fn main() {
-    print("Hello")
-    // Output: >> Hello
+    let mut ship = Ship { x: 0.0, vx: 25.0 }
+    step(&mut ship, 2.0)
+    print(ship.x)
+    // Output: >> 50
+}`
 
-    let mut vp = Bytes::new()
-    let ok = glam::look_to_perspective_vp(
-        0.0, 0.0, 2000.0, 0.0, 0.0, -1.0,
-        1.047, 1.777, 0.5, vp
-    )
-    print("ok={ok}, bytes={vp.len()}")
-    // Output: >> ok=0, bytes=64
-}`}
-            odinCode={`zoom :: proc(c: ^Cam, factor: float) {
-    c.dist = c.dist * factor
+  const sampleOdin = `Ship :: struct {
+    x: float = 0.0,
+    vx: float = 25.0,
+}
+
+step :: proc(s: ^Ship, dt: float) {
+    s.x = s.x + s.vx * dt
 }
 
 main :: proc() {
-    print("Hello")
-    // Output: >> Hello
+    ship := Ship { x = 0.0, vx = 25.0 }
+    step(^ship, 2.0)
+    print(ship.x)
+    // Output: >> 50
+}`
 
-    vp := Bytes::new()
-    ok := glam::look_to_perspective_vp(
-        0.0, 0.0, 2000.0, 0.0, 0.0, -1.0,
-        1.047, 1.777, 0.5, vp
-    )
-    print("ok={ok}, bytes={vp.len()}")
-    // Output: >> ok=0, bytes=64
-}`}
-          />
+  return (
+    <div className="space-y-12 py-6">
+      <section className="space-y-6">
+        <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-mono text-emerald-400">
+          Striv v1.6.0 — Universal Bindgen v10 · Live-Reload Slots · Semantic Tokens
+        </div>
+        <h1 className="max-w-3xl text-4xl font-bold tracking-tight sm:text-5xl">
+          {tr(
+            lang,
+            'Speichersicher, schnell und einfach — ohne GC und ohne Lifetimes.',
+            'Memory-safe, fast, and simple — no GC and no lifetime annotations.',
+          )}
+        </h1>
+        <p className={`max-w-2xl text-base leading-relaxed ${muted}`}>
+          {tr(
+            lang,
+            'Striv 1.6 ist eine Cranelift-JIT-Sprache für Spiele, Simulationen und Tools. Umschaltbare Rust-/Odin-Syntax, echtes Archetype-ECS (StrivEcs 4.0), universelles Cargo-Bindgen und Live-Reload direkt aus der CLI.',
+            'Striv 1.6 is a Cranelift JIT language for games, simulations, and tools. Switchable Rust/Odin syntax, a real archetype ECS (StrivEcs 4.0), universal Cargo bindgen, and live reload straight from the CLI.',
+          )}
+        </p>
+        <div className="flex flex-wrap gap-3">
+          <button
+            onClick={() => onNavigate('docs')}
+            className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-500"
+          >
+            {tr(lang, 'Docs lesen', 'Read Docs')} <ArrowRight className="h-4 w-4" />
+          </button>
+          <a
+            href="https://github.com/GamingChelsea/Striv/releases/tag/v1.6.0"
+            target="_blank"
+            rel="noreferrer"
+            className={`inline-flex items-center gap-2 rounded-lg border px-4 py-2 text-sm font-medium ${card}`}
+          >
+            <Download className="h-4 w-4" /> Release v1.6.0
+          </a>
         </div>
       </section>
 
-      {/* 4 Pillars */}
-      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {pillars.map((p) => {
-          const Icon = p.icon
-          return (
-            <div key={p.title} className={`rounded-xl border p-5 transition-colors ${cardCls}`}>
-              <Icon className="mb-3 h-5 w-5 text-emerald-500" />
-              <h3 className="mb-1.5 font-semibold">{p.title}</h3>
-              <p className={`text-sm leading-relaxed ${mutedCls}`}>{p.desc}</p>
-            </div>
-          )
-        })}
+      <section className={`overflow-hidden rounded-xl border ${card}`}>
+        <div className={`flex items-center justify-between border-b px-4 py-2 text-xs font-mono ${isDark ? 'border-zinc-800 bg-zinc-900' : 'border-zinc-200 bg-zinc-100'}`}>
+          <span>main.strv ({dialect === 'rust' ? 'Rust-Dialekt' : 'Odin-Dialekt'})</span>
+          <span className="text-emerald-500">striv run main.strv</span>
+        </div>
+        <pre className="overflow-x-auto p-4 font-mono text-sm leading-relaxed">
+          <code>{dialect === 'rust' ? sampleRust : sampleOdin}</code>
+        </pre>
       </section>
 
-      {/* Benchmarks */}
-      <section className="space-y-4">
-        <div>
-          <h2 className="text-2xl font-bold tracking-tight">
-            {tr(lang, 'Benchmarks (Windows x64, Cranelift JIT)', 'Benchmarks (Windows x64, Cranelift JIT)')}
-          </h2>
-          <p className={`mt-1 text-sm ${mutedCls}`}>
+      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className={`rounded-xl border p-4 space-y-2 ${card}`}>
+          <Cpu className="h-5 w-5 text-emerald-500" />
+          <h3 className="font-semibold">Bindgen 2.0 (v10)</h3>
+          <p className={`text-sm ${muted}`}>
             {tr(
               lang,
-              'Measured directly with striv.exe run / striv.exe dev in release mode.',
-              'Direkt gemessen mit striv.exe run / striv.exe dev im Release-Modus.',
+              'Public-Path-Tracking, cfg/doc/unsafe-Filter, String/Option/Result-Codegen ohne doppelte RefCell-Borrows.',
+              'Public-path tracking, cfg/doc/unsafe filtering, and String/Option/Result codegen without double RefCell borrows.',
             )}
           </p>
         </div>
+        <div className={`rounded-xl border p-4 space-y-2 ${card}`}>
+          <Zap className="h-5 w-5 text-emerald-500" />
+          <h3 className="font-semibold">Live-Reload Slots</h3>
+          <p className={`text-sm ${muted}`}>
+            {tr(
+              lang,
+              'Universelle Slot-Tabelle in lang_runtime statt winit-Workaround — sauberer Reload mit try_compile_program.',
+              'Universal slot table in lang_runtime replacing the winit workaround — clean reloads via try_compile_program.',
+            )}
+          </p>
+        </div>
+        <div className={`rounded-xl border p-4 space-y-2 ${card}`}>
+          <Layers className="h-5 w-5 text-emerald-500" />
+          <h3 className="font-semibold">StrivEcs 4.0</h3>
+          <p className={`text-sm ${muted}`}>
+            {tr(
+              lang,
+              'Archetype-Tabellen mit Query-Caching, opt-in Sparse-Sets und ecs.set(ent, var) für Variablen & Literale.',
+              'Archetype tables with query caching, opt-in sparse sets, and ecs.set(ent, var) for variables & literals.',
+            )}
+          </p>
+        </div>
+        <div className={`rounded-xl border p-4 space-y-2 ${card}`}>
+          <Terminal className="h-5 w-5 text-emerald-500" />
+          <h3 className="font-semibold">CLI & LSP</h3>
+          <p className={`text-sm ${muted}`}>
+            {tr(
+              lang,
+              'Semantic Tokens (15 Typen), striv check (import-aware), rekursives striv test mit assert_eq.',
+              'Semantic tokens (15 types), import-aware striv check, and recursive striv test with assert_eq.',
+            )}
+          </p>
+        </div>
+      </section>
 
-        <div className={`overflow-hidden rounded-xl border ${isDark ? 'border-zinc-800' : 'border-zinc-200'}`}>
+      <section className={`rounded-xl border p-5 space-y-3 ${card}`}>
+        <h2 className="text-lg font-semibold">{tr(lang, 'Benchmarks (Windows x64, Cranelift JIT)', 'Benchmarks (Windows x64, Cranelift JIT)')}</h2>
+        <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
-            <thead className={isDark ? 'bg-zinc-900 text-zinc-300' : 'bg-zinc-100 text-zinc-700'}>
-              <tr>
-                <th className="px-4 py-3 font-semibold">{tr(lang, 'Benchmark', 'Benchmark')}</th>
-                <th className="px-4 py-3 font-semibold">{tr(lang, 'Compile / Swap', 'Compile / Swap')}</th>
-                <th className="px-4 py-3 font-semibold">{tr(lang, 'Execution', 'Ausführung')}</th>
-                <th className="hidden px-4 py-3 font-semibold md:table-cell">{tr(lang, 'Details', 'Details')}</th>
+            <thead className={muted}>
+              <tr className={`border-b ${isDark ? 'border-zinc-800' : 'border-zinc-200'}`}>
+                <th className="py-2 pr-4">Test</th>
+                <th className="py-2 pr-4">Zeit</th>
+                <th className="py-2">Hinweis</th>
               </tr>
             </thead>
-            <tbody className={isDark ? 'divide-y divide-zinc-800 bg-zinc-950' : 'divide-y divide-zinc-200 bg-white'}>
-              {benchmarks.map((b) => (
-                <tr key={b.name}>
-                  <td className="px-4 py-3 font-mono text-xs font-medium">{b.name}</td>
-                  <td className="px-4 py-3 font-mono text-emerald-500">{b.jit}</td>
-                  <td className="px-4 py-3 font-mono">{b.exec}</td>
-                  <td className={`hidden px-4 py-3 md:table-cell ${mutedCls}`}>{b.note}</td>
-                </tr>
-              ))}
+            <tbody className="font-mono text-xs">
+              <tr className={`border-b ${isDark ? 'border-zinc-800/60' : 'border-zinc-200/60'}`}>
+                <td className="py-2 pr-4">borrow_demo (glam Mat4 + RAII)</td>
+                <td className="py-2 pr-4 text-emerald-500">94.4 µs</td>
+                <td className={`py-2 font-sans ${muted}`}>JIT-Ausführung inkl. Bridge-Aufruf</td>
+              </tr>
+              <tr className={`border-b ${isDark ? 'border-zinc-800/60' : 'border-zinc-200/60'}`}>
+                <td className="py-2 pr-4">Hot-Reload Callback Swap</td>
+                <td className="py-2 pr-4 text-emerald-500">~43 ms</td>
+                <td className={`py-2 font-sans ${muted}`}>Recompile + publish_live_slots()</td>
+              </tr>
+              <tr>
+                <td className="py-2 pr-4">striv-syntax / lang-lsp / lang-bindgen Tests</td>
+                <td className="py-2 pr-4 text-emerald-500">23 / 23 OK</td>
+                <td className={`py-2 font-sans ${muted}`}>cargo test --quiet (0.02 s)</td>
+              </tr>
             </tbody>
           </table>
         </div>

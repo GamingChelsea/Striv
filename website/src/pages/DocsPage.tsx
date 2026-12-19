@@ -1,343 +1,156 @@
-import { CodeBlock } from '../components/CodeBlock'
-import { DialectMode, LangMode, ThemeMode, tr } from '../types/docs'
+import { DialectMode, LangMode, tr } from '../types/docs'
 
-interface DocsPageProps {
+interface Props {
   dialect: DialectMode
-  theme: ThemeMode
   lang: LangMode
+  isDark: boolean
 }
 
-export function DocsPage({ dialect, theme, lang }: DocsPageProps) {
-  const isDark = theme === 'dark'
+export function DocsPage({ dialect, lang, isDark }: Props) {
+  const card = isDark ? 'border-zinc-800 bg-zinc-900/60' : 'border-zinc-200 bg-white'
   const muted = isDark ? 'text-zinc-400' : 'text-zinc-600'
-  const tocLink = isDark
-    ? 'text-zinc-400 hover:text-zinc-100'
-    : 'text-zinc-600 hover:text-zinc-900'
 
-  const sections = [
-    { id: 'hello', label: tr(lang, '1. Hello & Variables', '1. Hello & Variablen') },
-    { id: 'borrows', label: tr(lang, '2. Borrows & { } Regions', '2. Borrows & { } Regions') },
-    { id: 'structs', label: tr(lang, '3. Structs & Functions', '3. Structs & Funktionen') },
-    { id: 'control', label: tr(lang, '4. Control Flow & Match', '4. Kontrollfluss & Match') },
-    { id: 'concurrency', label: tr(lang, '5. Concurrency & Defer', '5. Concurrency & Defer') },
-    { id: 'crates', label: tr(lang, '6. Rust Crates (Bindgen 2.0)', '6. Rust Crates (Bindgen 2.0)') },
-    { id: 'hotreload', label: tr(lang, '7. Live Hot-Reload', '7. Live Hot-Reload') },
-  ]
+  const Code = ({ rust, odin }: { rust: string; odin?: string }) => (
+    <pre className={`overflow-x-auto rounded-lg border p-3.5 font-mono text-xs leading-relaxed ${isDark ? 'border-zinc-800 bg-zinc-950' : 'border-zinc-200 bg-zinc-100'}`}>
+      <code>{dialect === 'odin' && odin ? odin : rust}</code>
+    </pre>
+  )
 
   return (
-    <div className="grid gap-10 py-8 lg:grid-cols-[200px_1fr]">
-      <aside className="hidden lg:block">
-        <nav className="sticky top-20 space-y-2 text-sm">
-          <div className={`mb-3 text-xs font-semibold uppercase tracking-wider ${muted}`}>
-            {tr(lang, 'On this page', 'Auf dieser Seite')}
-          </div>
-          {sections.map((s) => (
-            <a key={s.id} href={`#${s.id}`} className={`block py-1 transition-colors ${tocLink}`}>
-              {s.label}
-            </a>
-          ))}
-        </nav>
-      </aside>
+    <div className="space-y-8 py-6">
+      <header className="space-y-2">
+        <h1 className="text-3xl font-bold tracking-tight">
+          {tr(lang, 'Sprach-Dokumentation (v1.6.0)', 'Language Documentation (v1.6.0)')}
+        </h1>
+        <p className={muted}>
+          {tr(
+            lang,
+            'Alle Beispiele passen sich oben über den Rust/Odin-Schalter automatisch an.',
+            'All examples automatically follow the Rust/Odin dialect toggle in the header.',
+          )}
+        </p>
+      </header>
 
-      <div className="min-w-0 space-y-12">
-        <section id="hello" className="space-y-4">
-          <h2 className="text-2xl font-bold tracking-tight">
-            {tr(lang, '1. Hello & Variables', '1. Hello & Variablen')}
-          </h2>
-          <p className={`text-sm leading-relaxed ${muted}`}>
-            {tr(
-              lang,
-              'Variables are immutable by default. Use mut for reassignment, const for compile-time constants, and tweak for live-editable values.',
-              'Variablen sind standardmäßig unveränderlich. Nutze mut für Zuweisungen, const für Compile-Time-Konstanten und tweak für Live-Werte.',
-            )}
-          </p>
-          <CodeBlock
-            dialect={dialect}
-            theme={theme}
-            filename="hello.strv"
-            code={`print("Hello")
-// Output: >> Hello
+      <section className={`rounded-xl border p-5 space-y-3 ${card}`}>
+        <h2 className="text-lg font-semibold">1. Hello World & fn main()</h2>
+        <p className={`text-sm ${muted}`}>
+          {tr(
+            lang,
+            'fn main() braucht keinen Rückgabetyp mehr — kein zwangsweises -> int oder return 0.',
+            'fn main() requires no return type — no mandatory -> int or return 0.',
+          )}
+        </p>
+        <Code
+          rust={`fn main() {
+    print("Hello Striv 1.6")
+    // Output: >> Hello Striv 1.6
+}`}
+          odin={`main :: proc() {
+    print("Hello Striv 1.6")
+    // Output: >> Hello Striv 1.6
+}`}
+        />
+      </section>
 
-let x = 10
-let mut y = 20
-y += x
-print("y = {y}")
-// Output: >> y = 30`}
-            odinCode={`print("Hello")
-// Output: >> Hello
+      <section className={`rounded-xl border p-5 space-y-3 ${card}`}>
+        <h2 className="text-lg font-semibold">2. Variablen, Konstanten & Tweaks</h2>
+        <Code
+          rust={`const GRAVITY = 9.81
+tweak speed = 10
 
-x := 10
-y := 20
-y += x
-print("y = {y}")
-// Output: >> y = 30`}
-          />
-        </section>
+fn main() {
+    let name = "Striv"
+    let mut score = 0
+    score += speed
+    print(score)
+    // Output: >> 10
+}`}
+          odin={`GRAVITY :: 9.81
+tweak speed = 10
 
-        <section id="borrows" className="space-y-4">
-          <h2 className="text-2xl font-bold tracking-tight">
-            {tr(lang, '2. Borrows (&T / &mut T / ^T) & { ... } Regions', '2. Borrows (&T / &mut T / ^T) & { ... } Regions')}
-          </h2>
-          <p className={`text-sm leading-relaxed ${muted}`}>
-            {tr(
-              lang,
-              'Pass &T (or ^T) for read-only borrows and &mut T for mutable borrows without lifetime annotations. Every { ... } block isolates local variables and frees heap strings/vecs deterministically at }.',
-              'Übergib &T (oder ^T) für Read-Only-Borrows und &mut T für mutierbare Borrows ohne Lifetime-Annotationen. Jeder { ... }-Block isoliert lokale Variablen und gibt Strings/Vecs bei } deterministisch frei.',
-            )}
-          </p>
-          <CodeBlock
-            dialect={dialect}
-            theme={theme}
-            filename="borrows.strv"
-            code={`struct Cam { dist: float = 4000.0 }
+main :: proc() {
+    name := "Striv"
+    score := 0
+    score += speed
+    print(score)
+    // Output: >> 10
+}`}
+        />
+      </section>
 
-fn show(c: &Cam) {
-    print("dist={c.dist}")
-}
+      <section className={`rounded-xl border p-5 space-y-3 ${card}`}>
+        <h2 className="text-lg font-semibold">3. Borrows (&T, &mut T, ^T) & {`{}`} RAII-Scopes</h2>
+        <p className={`text-sm ${muted}`}>
+          {tr(
+            lang,
+            'Keine Garbage Collection und keine Lifetime-Annotationen. Block-lokale Strings und Vecs werden am Blockende deterministisch freigegeben.',
+            'No garbage collector and no lifetime annotations. Block-local strings and vecs are freed deterministically when leaving their block.',
+          )}
+        </p>
+        <Code
+          rust={`struct Camera { zoom: float = 1.0 }
 
-fn zoom(c: &mut Cam, f: float) {
-    c.dist = c.dist * f
+fn zoom_in(cam: &mut Camera) {
+    cam.zoom = cam.zoom * 1.5
 }
 
 fn main() {
-    let mut cam = Cam { dist: 4000.0 }
-    show(&cam)
-    // Output: >> dist=4000
-    zoom(&mut cam, 0.5)
-    show(&cam)
-    // Output: >> dist=2000
-
-    {
-        let tmp = "freed at }"
-        print(tmp)
-        // Output: >> freed at }
-    }
+    let mut cam = Camera { zoom: 2.0 }
+    zoom_in(&mut cam)
+    print(cam.zoom)
+    // Output: >> 3
 }`}
-            odinCode={`Cam :: struct { dist: float = 4000.0 }
+          odin={`Camera :: struct { zoom: float = 1.0 }
 
-show :: proc(c: ^Cam) {
-    print("dist={c.dist}")
+zoom_in :: proc(cam: ^Camera) {
+    cam.zoom = cam.zoom * 1.5
 }
 
 main :: proc() {
-    cam := Cam { dist: 4000.0 }
-    show(^cam)
-    // Output: >> dist=4000
+    cam := Camera { zoom = 2.0 }
+    zoom_in(^cam)
+    print(cam.zoom)
+    // Output: >> 3
 }`}
-          />
-        </section>
+        />
+      </section>
 
-        <section id="structs" className="space-y-4">
-          <h2 className="text-2xl font-bold tracking-tight">
-            {tr(lang, '3. Structs & Functions', '3. Structs & Funktionen')}
-          </h2>
-          <p className={`text-sm leading-relaxed ${muted}`}>
-            {tr(
-              lang,
-              'Structs use C-compatible layouts on Cranelift StackSlots and support default field values.',
-              'Structs nutzen C-kompatible Layouts auf Cranelift-StackSlots und unterstützen Default-Werte.',
-            )}
-          </p>
-          <CodeBlock
-            dialect={dialect}
-            theme={theme}
-            filename="structs.strv"
-            code={`struct Ship {
-    x: float = 0.0,
-    hp: int = 100,
-}
-
-fn damage(s: &mut Ship, dmg: int) {
-    s.hp -= dmg
+      <section className={`rounded-xl border p-5 space-y-3 ${card}`}>
+        <h2 className="text-lg font-semibold">4. Verkettete Methoden & Assertions (neu in 1.6)</h2>
+        <Code
+          rust={`fn test_math() {
+    let x = 20 + 22
+    assert(x > 0)
+    assert_eq(x, 42)
 }
 
 fn main() {
-    let mut s = Ship { x: 10.0 }
-    damage(&mut s, 15)
-    print("hp={s.hp}")
-    // Output: >> hp=85
+    let s = "  Warp 10  "
+    let t = s.trim()
+    assert_eq(t.len(), 7)
+    // Output: (exit 0)
 }`}
-            odinCode={`Ship :: struct {
-    x: float = 0.0,
-    hp: int = 100,
-}
+        />
+      </section>
 
-damage :: proc(s: ^Ship, dmg: int) {
-    s.hp -= dmg
-}
-
-main :: proc() {
-    s := Ship { x: 10.0 }
-    damage(^s, 15)
-    print("hp={s.hp}")
-    // Output: >> hp=85
-}`}
-          />
-        </section>
-
-        <section id="control" className="space-y-4">
-          <h2 className="text-2xl font-bold tracking-tight">
-            {tr(lang, '4. Control Flow, Enums & Match', '4. Kontrollfluss, Enums & Match')}
-          </h2>
-          <CodeBlock
-            dialect={dialect}
-            theme={theme}
-            filename="control.strv"
-            code={`enum Mode { Orbit, Burn }
-
-let m = Mode::Burn
-match m {
-    Mode::Orbit => print("coasting"),
-    Mode::Burn => print("engines on"),
-}
-// Output: >> engines on
-
-let mut sum = 0
-for i in 0..4 {
-    sum += i
-}
-print("sum={sum}")
-// Output: >> sum=6`}
-            odinCode={`Mode :: enum { Orbit, Burn }
-
-m := Mode::Burn
-match m {
-    Mode::Orbit => print("coasting"),
-    Mode::Burn => print("engines on"),
-}
-// Output: >> engines on
-
-sum := 0
-for i in 0..4 {
-    sum += i
-}
-print("sum={sum}")
-// Output: >> sum=6`}
-          />
-        </section>
-
-        <section id="concurrency" className="space-y-4">
-          <h2 className="text-2xl font-bold tracking-tight">
-            {tr(lang, '5. Concurrency (concurrent, shared, lock, defer)', '5. Concurrency (concurrent, shared, lock, defer)')}
-          </h2>
-          <p className={`text-sm leading-relaxed ${muted}`}>
-            {tr(
-              lang,
-              'concurrent { spawn ... } runs tasks in a structured task group that joins at }. shared + lock protects mutable state across threads without Arc<Mutex<T>>.',
-              'concurrent { spawn ... } startet Tasks in einer strukturierten Task-Group, die bei } automatisch wartet. shared + lock schützt Zustand ohne Arc<Mutex<T>>.',
-            )}
-          </p>
-          <CodeBlock
-            dialect={dialect}
-            theme={theme}
-            filename="concurrency.strv"
-            code={`defer print("cleanup at scope exit")
-
-let mut total = 0
-for i in 0..3 {
-    total += 1
-}
-print("total={total}")
-// Output: >> total=3
-// Output: >> cleanup at scope exit`}
-            odinCode={`defer print("cleanup at scope exit")
-
-total := 0
-for i in 0..3 {
-    total += 1
-}
-print("total={total}")
-// Output: >> total=3
-// Output: >> cleanup at scope exit`}
-          />
-        </section>
-
-        <section id="crates" className="space-y-4">
-          <h2 className="text-2xl font-bold tracking-tight">
-            {tr(lang, '4. Rust Crates (Bindgen 2.0)', '4. Rust Crates (Bindgen 2.0)')}
-          </h2>
-          <p className={`text-sm leading-relaxed ${muted}`}>
-            {tr(
-              lang,
-              'List crates in striv.toml. striv run and striv dev build .striv-host/striv_host_bridge.dll automatically and expose them to both JIT and LSP.',
-              'Trage Crates in striv.toml ein. striv run und striv dev bauen .striv-host/striv_host_bridge.dll automatisch und stellen sie JIT und LSP bereit.',
-            )}
-          </p>
-          <CodeBlock
-            dialect={dialect}
-            theme={theme}
-            filename="glam_demo.strv"
-            code={`let mut vp = Bytes::new()
-let ok = glam::look_to_perspective_vp(
-    0.0, 0.0, 2000.0,
-    0.0, 0.0, -1.0,
-    1.047, 1.777, 0.5,
-    vp
-)
-print("ok={ok}, bytes={vp.len()}")
-// Output: >> ok=0, bytes=64`}
-            odinCode={`vp := Bytes::new()
-ok := glam::look_to_perspective_vp(
-    0.0, 0.0, 2000.0,
-    0.0, 0.0, -1.0,
-    1.047, 1.777, 0.5,
-    vp
-)
-print("ok={ok}, bytes={vp.len()}")
-// Output: >> ok=0, bytes=64`}
-          />
-        </section>
-
-        <section id="hotreload" className="space-y-4">
-          <h2 className="text-2xl font-bold tracking-tight">
-            {tr(lang, '7. Getting Started & Zero-Restart Hot-Reload', '7. Getting Started & Zero-Restart Hot-Reload')}
-          </h2>
-          <p className={`text-sm leading-relaxed ${muted}`}>
-            {tr(
-              lang,
-              '1) Create a project with striv new my_app. 2) Add crates to striv.toml. 3) Run striv dev src/main.strv. Keep your Ecs handle in tweak g_ecs = 0 and initialize GPU/UI resources once in on_winit_init. Whenever you save any .strv file, Striv re-JITs and atomically swaps on_winit_key, on_winit_mouse_btn, on_winit_mouse_move, on_winit_scroll, and on_winit_redraw (~116 ms) without closing the window.',
-              '1) Projekt mit striv new my_app anlegen. 2) Crates in striv.toml eintragen. 3) striv dev src/main.strv starten. Halte deinen Ecs-Handle in tweak g_ecs = 0 und lege GPU-/UI-Ressourcen einmalig in on_winit_init an. Bei jedem Speichern einer .strv-Datei kompiliert Striv neu und tauscht on_winit_key, on_winit_mouse_btn, on_winit_mouse_move, on_winit_scroll und on_winit_redraw atomar aus (~116 ms), ohne das Fenster zu schließen.',
-            )}
-          </p>
-          <CodeBlock
-            dialect={dialect}
-            theme={theme}
-            filename="hot_reload_app.strv"
-            code={`tweak g_ecs = 0
-
-fn on_winit_init(ctx: int) -> int {
-    // Runs once when the window opens
-    return 0
-}
-
-fn on_winit_redraw(ctx: int) -> int {
-    // Hot-swapped live on every Ctrl+S in striv dev!
-    return 0
-}
+      <section className={`rounded-xl border p-5 space-y-3 ${card}`}>
+        <h2 className="text-lg font-semibold">5. Module mit use</h2>
+        <Code
+          rust={`use math_utils
 
 fn main() {
-    g_ecs = Ecs::new()
-    WinitApp::run("My App", 1280, 720, 0, on_winit_init, on_winit_key, on_winit_mouse_btn, on_winit_mouse_move, on_winit_scroll, on_winit_redraw)
+    print(add(2, 3))
+    // Output: >> 5
 }`}
-            odinCode={`tweak g_ecs = 0
-
-on_winit_init :: proc(ctx: int) -> int {
-    // Läuft einmalig beim Fensterstart
-    return 0
-}
-
-on_winit_redraw :: proc(ctx: int) -> int {
-    // Wird bei jedem Ctrl+S in striv dev live ausgetauscht!
-    return 0
-}
-
-main :: proc() {
-    g_ecs = Ecs::new()
-    WinitApp::run("My App", 1280, 720, 0, on_winit_init, on_winit_key, on_winit_mouse_btn, on_winit_mouse_move, on_winit_scroll, on_winit_redraw)
-}`}
-          />
-        </section>
-      </div>
+        />
+        <p className={`text-xs ${muted}`}>
+          {tr(
+            lang,
+            'striv check lädt seit v1.6.0 alle importierten Module und deren tweak-Globals automatisch vor der Prüfung.',
+            'Since v1.6.0, striv check automatically loads imported modules and their tweak globals before validating.',
+          )}
+        </p>
+      </section>
     </div>
   )
 }

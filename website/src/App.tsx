@@ -68,7 +68,7 @@ export function App() {
               </span>
               <span>Striv</span>
               <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[11px] text-emerald-500">
-                v1.5.5
+                v1.6.0
               </span>
             </button>
             <nav className="hidden items-center gap-1 sm:flex">
@@ -133,11 +133,11 @@ export function App() {
       </header>
 
       <main className="mx-auto max-w-6xl px-4">
-        {page === 'home' && <HomePage dialect={dialect} theme={theme} lang={lang} onNavigate={navigate} />}
-        {page === 'docs' && <DocsPage dialect={dialect} theme={theme} lang={lang} />}
-        {page === 'ecs' && <EcsPage dialect={dialect} theme={theme} lang={lang} />}
-        {page === 'ref' && <ReferencePage dialect={dialect} theme={theme} lang={lang} />}
-        {page === 'cli' && <CliPage dialect={dialect} theme={theme} lang={lang} />}
+        {page === 'home' && <HomePage dialect={dialect} isDark={isDark} lang={lang} onNavigate={navigate} />}
+        {page === 'docs' && <DocsPage dialect={dialect} isDark={isDark} lang={lang} />}
+        {page === 'ecs' && <EcsPage isDark={isDark} lang={lang} />}
+        {page === 'ref' && <ReferencePage isDark={isDark} lang={lang} />}
+        {page === 'cli' && <CliPage isDark={isDark} lang={lang} />}
       </main>
 
       <footer className={`mt-16 border-t py-6 text-center text-xs ${isDark ? 'border-zinc-800 text-zinc-500' : 'border-zinc-200 text-zinc-500'}`}>
