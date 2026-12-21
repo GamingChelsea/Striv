@@ -1,4 +1,4 @@
-# Striv v1.6.0
+# Striv v1.6.0 (Vibe coded)
 
 **Striv** is a memory-safe, JIT-compiled systems and simulation language (Cranelift) with **no garbage collector** and **no `'a` lifetime annotations**. It features switchable **Rust & Odin syntax**, a built-in **archetype ECS (StrivEcs 4.0)**, **Universal Bindgen 2.0** for Cargo crates, and **live reload** straight from the CLI.
 
